@@ -1,0 +1,44 @@
+# Local development infrastructure for Niklaus Meet.
+# Uses its own project name and non-default host ports so it never clashes
+# with other containers/services already running on this machine.
+# Production runs these on separate servers (see docs/).
+name: nikmeet
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nikmeet-postgres
+    environment:
+      POSTGRES_USER: nikmeet
+      POSTGRES_PASSWORD: nikmeet_dev
+      POSTGRES_DB: nikmeet
+    ports:
+      - "15432:5432"
+    volumes:
+      - nikmeet_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nikmeet"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: nikmeet-redis
+    ports:
+      - "16379:6379"
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: nikmeet-livekit
+    command: --config /etc/livekit.yaml --node-ip 127.0.0.1
+    volumes:
+      - ./infra/livekit.dev.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "17880:17880"
+      - "17881:17881"
+      - "17900-17950:17900-17950/udp"
+    depends_on:
+      - redis
+
+volumes:
+  nikmeet_pgdata:

@@ -1,0 +1,19 @@
+# LiveKit config for LOCAL DEVELOPMENT ONLY. Dev keys, never use in production.
+# Ports are deliberately non-default to avoid clashing with other local services.
+port: 17880
+rtc:
+  tcp_port: 17881
+  port_range_start: 17900
+  port_range_end: 17950
+  use_external_ip: false
+redis:
+  address: redis:6379   # container-internal address of nikmeet-redis
+keys:
+  devkey: devsecret_change_me_this_is_only_for_local_dev
+webhook:
+  api_key: devkey
+  urls:
+    - http://host.docker.internal:4100/api/webhooks/livekit
+room:
+  max_participants: 25
+  empty_timeout: 300

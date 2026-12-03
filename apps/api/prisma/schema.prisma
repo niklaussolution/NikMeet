@@ -1,0 +1,318 @@
+// Niklaus Meet data model.
+// Concepts kept deliberately separate:
+//   Invitation (MeetingInvitee)  -> person expected for a meeting
+//   Connection (MeetingAttendee + ConnectionSession) -> who actually joined, when
+//   Attendance (Attendance + AttendanceAudit) -> human Present/Absent decision
+// All timestamps are stored in UTC.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Accounts ----------
+
+/// Admin/Host account. Admin and Host are the same role: logs in, manages
+/// participants, creates meetings.
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique // stored lower-cased
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  hostedMeetings Meeting[]       @relation("MeetingHost")
+  hostedSeries   MeetingSeries[] @relation("SeriesHost")
+  participants   Participant[]   @relation("ParticipantCreatedBy")
+  auditLogs      AuditLog[]
+}
+
+/// Directory of people who attend classes/meetings (bulk-imported from a
+/// sheet or added one by one). They do not log in; they identify by email.
+model Participant {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  email       String   @unique // stored lower-cased
+  mobile      String?
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy      User?            @relation("ParticipantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  invitations    MeetingInvitee[]
+  seriesInvites  SeriesInvitee[]
+  attendees      MeetingAttendee[]
+  attendance     Attendance[]
+}
+
+// ---------- Meetings ----------
+
+enum MeetingKind {
+  CLASS   // regular class with a fixed student list
+  GENERAL // ad-hoc meeting; list optional
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+/// A recurring schedule (e.g. daily class). Generates Meeting occurrences.
+model MeetingSeries {
+  id              String      @id @default(uuid()) @db.Uuid
+  title           String
+  description     String?
+  kind            MeetingKind @default(CLASS)
+  hostId          String      @db.Uuid
+  daysOfWeek      Int[]       // 0=Sun .. 6=Sat
+  startTimeLocal  String      // "HH:mm" in timezone below
+  durationMinutes Int
+  timezone        String      @default("Asia/Kolkata")
+  startDate       DateTime    @db.Date
+  endDate         DateTime?   @db.Date
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  host     User            @relation("SeriesHost", fields: [hostId], references: [id])
+  meetings Meeting[]
+  invitees SeriesInvitee[]
+}
+
+model SeriesInvitee {
+  seriesId      String   @db.Uuid
+  participantId String   @db.Uuid
+  addedAt       DateTime @default(now())
+
+  series      MeetingSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  participant Participant   @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([seriesId, participantId])
+}
+
+/// One concrete meeting (instant, scheduled, or one occurrence of a series).
+model Meeting {
+  id          String        @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  kind        MeetingKind   @default(GENERAL)
+  status      MeetingStatus @default(SCHEDULED)
+  hostId      String        @db.Uuid
+  seriesId    String?       @db.Uuid
+
+  /// Short, unguessable code used in the shareable link: /m/<joinCode>
+  joinCode String @unique
+  /// LiveKit room name (internal)
+  roomName String @unique
+
+  scheduledStart DateTime?
+  scheduledEnd   DateTime?
+  startedAt      DateTime?
+  endedAt        DateTime?
+
+  // Policies
+  waitingRoomEnabled Boolean @default(true)
+  chatEnabled        Boolean @default(true)
+  screenShareEnabled Boolean @default(true)
+  locked             Boolean @default(false)
+  maxParticipants    Int     @default(25)
+  linkRevokedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  host       User              @relation("MeetingHost", fields: [hostId], references: [id])
+  series     MeetingSeries?    @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  invitees   MeetingInvitee[]
+  attendees  MeetingAttendee[]
+  attendance Attendance[]
+  messages   ChatMessage[]
+
+  @@index([hostId, scheduledStart])
+  @@index([status])
+}
+
+/// Expected roster: people selected before the meeting.
+model MeetingInvitee {
+  meetingId     String   @db.Uuid
+  participantId String   @db.Uuid
+  addedAt       DateTime @default(now())
+
+  meeting     Meeting     @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([meetingId, participantId])
+}
+
+// ---------- Joining / connection ----------
+
+enum AttendeeType {
+  HOST
+  LISTED   // on this meeting's expected roster -> has attendance
+  UNLISTED // "Unlisted guest" -> no attendance
+}
+
+enum AttendeeRole {
+  HOST
+  COHOST // max 2 per meeting; can admit + mark attendance
+  PARTICIPANT
+}
+
+enum AdmissionStatus {
+  WAITING
+  ADMITTED
+  DENIED
+  REMOVED
+}
+
+enum ConnectionState {
+  NEVER_JOINED
+  WAITING
+  CONNECTED
+  RECONNECTING
+  DISCONNECTED
+}
+
+/// One per (meeting, email). Reconnects reuse the same row.
+model MeetingAttendee {
+  id              String          @id @default(uuid()) @db.Uuid
+  meetingId       String          @db.Uuid
+  participantId   String?         @db.Uuid
+  hostUserId      String?         @db.Uuid
+  email           String          // lower-cased
+  displayName     String
+  type            AttendeeType
+  role            AttendeeRole    @default(PARTICIPANT)
+  admission       AdmissionStatus @default(WAITING)
+  connectionState ConnectionState @default(WAITING)
+  /// Stable LiveKit identity for this attendee in this meeting
+  livekitIdentity String          @unique
+  firstJoinedAt   DateTime?
+  lastLeftAt      DateTime?
+  reconnectCount  Int             @default(0)
+  admittedById    String?         // attendee id of host/co-host who admitted
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  meeting     Meeting             @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  participant Participant?        @relation(fields: [participantId], references: [id], onDelete: SetNull)
+  sessions    ConnectionSession[]
+  messages    ChatMessage[]
+
+  @@unique([meetingId, email])
+  @@index([meetingId, admission])
+}
+
+/// Each physical connection (a reconnect creates a new session).
+model ConnectionSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  attendeeId String    @db.Uuid
+  livekitSid String?   @unique
+  joinedAt   DateTime
+  leftAt     DateTime?
+  endReason  String?
+
+  attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@index([attendeeId])
+}
+
+// ---------- Attendance ----------
+
+enum AttendanceStatus {
+  UNMARKED
+  PRESENT
+  ABSENT
+}
+
+enum ActorType {
+  HOST
+  COHOST
+}
+
+/// One decision per listed participant per meeting. Never auto-set.
+model Attendance {
+  id            String           @id @default(uuid()) @db.Uuid
+  meetingId     String           @db.Uuid
+  participantId String           @db.Uuid
+  status        AttendanceStatus @default(UNMARKED)
+  remarks       String?
+  markedByType  ActorType?
+  markedById    String?          // user id (host) or attendee id (co-host)
+  markedByName  String?
+  markedAt      DateTime?
+  editedAfterMeeting Boolean     @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  meeting     Meeting           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  participant Participant       @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  history     AttendanceAudit[]
+
+  @@unique([meetingId, participantId])
+}
+
+/// Append-only change history.
+model AttendanceAudit {
+  id           String           @id @default(uuid()) @db.Uuid
+  attendanceId String           @db.Uuid
+  oldStatus    AttendanceStatus
+  newStatus    AttendanceStatus
+  actorType    ActorType
+  actorId      String
+  actorName    String
+  reason       String?
+  remarks      String?
+  requestId    String?          @unique // idempotency key from client
+  changedAt    DateTime         @default(now())
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId, changedAt])
+}
+
+// ---------- Misc ----------
+
+model ChatMessage {
+  id         String   @id @default(uuid()) @db.Uuid
+  meetingId  String   @db.Uuid
+  attendeeId String   @db.Uuid
+  body       String
+  createdAt  DateTime @default(now())
+
+  meeting  Meeting         @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, createdAt])
+}
+
+/// Processed LiveKit webhook ids, for idempotency.
+model WebhookEvent {
+  id         String   @id
+  type       String
+  receivedAt DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
