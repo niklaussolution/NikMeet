@@ -81,6 +81,16 @@ model MeetingSeries {
   startDate       DateTime    @db.Date
   endDate         DateTime?   @db.Date
   isActive        Boolean     @default(true)
+
+  /// Permanent shareable code for the whole class: /m/<joinCode> always
+  /// resolves to the current or next session of this series.
+  joinCode String @unique
+
+  // Policies copied to every generated session
+  waitingRoomEnabled Boolean @default(true)
+  chatEnabled        Boolean @default(true)
+  screenShareEnabled Boolean @default(true)
+
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -138,8 +148,9 @@ model Meeting {
   attendance Attendance[]
   messages   ChatMessage[]
 
+  @@unique([seriesId, scheduledStart]) // one session per series slot (idempotent generation)
   @@index([hostId, scheduledStart])
-  @@index([status])
+  @@index([status, scheduledStart])
 }
 
 /// Expected roster: people selected before the meeting.

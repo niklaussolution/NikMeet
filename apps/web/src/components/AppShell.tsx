@@ -8,8 +8,9 @@ import { api, ApiError, SessionUser } from '@/lib/api';
 const UserContext = createContext<SessionUser | null>(null);
 export const useSessionUser = () => useContext(UserContext);
 
-const NAV = [
+const NAV: { href: string; label: string; also?: string[] }[] = [
   { href: '/dashboard', label: 'Dashboard' },
+  { href: '/meetings', label: 'Meetings', also: ['/classes'] },
   { href: '/participants', label: 'Participants' },
 ];
 
@@ -48,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
               <nav className="flex gap-1 text-sm">
                 {NAV.map((n) => {
-                  const active = pathname === n.href || pathname.startsWith(n.href + '/');
+                  const active = [n.href, ...(n.also ?? [])].some((h) => pathname === h || pathname.startsWith(h + '/'));
                   return (
                     <Link
                       key={n.href}

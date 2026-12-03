@@ -5,7 +5,7 @@ import { AppShell, useSessionUser } from '@/components/AppShell';
 
 const sections = [
   { title: 'Participants', text: 'Import your list from a sheet or add people one by one.', href: '/participants', phase: 'Ready' },
-  { title: 'Meetings & classes', text: 'Create instant, scheduled or daily recurring classes and share the link.', phase: 'Phase 3' },
+  { title: 'Meetings & classes', text: 'Create instant, scheduled or daily recurring classes and share the link.', href: '/meetings', phase: 'Ready' },
   { title: 'Attendance', text: 'Mark Present / Absent with host and up to two co-hosts.', phase: 'Phase 6' },
 ];
 

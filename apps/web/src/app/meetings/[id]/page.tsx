@@ -1,0 +1,147 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
+import { AppShell } from '@/components/AppShell';
+import { Button } from '@/components/ui';
+import { CopyLink } from '@/components/CopyLink';
+import { InviteeTable } from '@/components/InviteeTable';
+import { api } from '@/lib/api';
+import { formatDateTime, formatDuration, formatTime, MeetingDetail, statusInfo } from '@/lib/meetings';
+
+export default function MeetingPage() {
+  return (
+    <AppShell>
+      <Suspense>
+        <MeetingView />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+function MeetingView() {
+  const { id } = useParams<{ id: string }>();
+  const justCreated = useSearchParams().get('created') === '1';
+  const [m, setM] = useState<MeetingDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api<MeetingDetail>(`/meetings/${id}`).then(setM).catch((e) => setError(e.message));
+  }, [id]);
+  useEffect(load, [load]);
+
+  async function action(path: string, confirmText: string) {
+    if (!confirm(confirmText)) return;
+    setBusy(true);
+    try {
+      setM(await api<MeetingDetail>(`/meetings/${id}/${path}`, { method: 'POST' }));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) return <p className="text-red-600">{error}</p>;
+  if (!m) return <p className="text-slate-500">Loading…</p>;
+
+  const st = statusInfo(m);
+  const editable = m.status === 'SCHEDULED' && new Date(m.scheduledEnd).getTime() > Date.now();
+  const minutes = Math.round((new Date(m.scheduledEnd).getTime() - new Date(m.scheduledStart).getTime()) / 60000);
+  const shareCode = m.series?.joinCode ?? m.joinCode;
+
+  return (
+    <div className="mx-auto max-w-4xl">
+      <Link href="/meetings" className="text-sm text-slate-500 hover:text-ink">
+        ← Meetings
+      </Link>
+
+      {justCreated && (
+        <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Meeting created. Copy the link below and share it.</div>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold">{m.title}</h1>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+          </div>
+          <p className="mt-1 text-slate-600">
+            {formatDateTime(m.scheduledStart)} – {formatTime(m.scheduledEnd)} · {formatDuration(minutes)}
+          </p>
+          <p className="mt-0.5 text-sm text-slate-500">
+            {m.kind === 'CLASS' ? 'Class' : 'General meeting'} · Host {m.host.name}
+            {m.series && (
+              <>
+                {' · Part of '}
+                <Link href={`/classes/${m.series.id}`} className="text-brand-600 hover:underline">
+                  {m.series.title}
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+        {editable && (
+          <div className="flex gap-2">
+            <Link href={`/meetings/${m.id}/edit`}>
+              <Button variant="secondary">Edit</Button>
+            </Link>
+            <Button variant="secondary" disabled={busy} onClick={() => action('cancel', 'Cancel this meeting? The link will stop working for this meeting.')}>
+              Cancel meeting
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {m.status !== 'CANCELLED' && m.status !== 'ENDED' && (
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="font-semibold">{m.series ? 'Class link' : 'Meeting link'}</h2>
+          <p className="mt-0.5 mb-3 text-sm text-slate-500">
+            {m.series
+              ? 'This is the permanent link for the whole class. It always opens the current or next session.'
+              : 'Share this link with participants. They enter their email and wait for you to admit them.'}
+          </p>
+          <CopyLink code={shareCode} />
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+            <a href={`/m/${shareCode}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
+              Open join page ↗
+            </a>
+            {!m.series && editable && (
+              <button
+                disabled={busy}
+                onClick={() => action('regenerate-link', 'Create a new link? The current link will stop working immediately.')}
+                className="text-slate-500 hover:text-red-600"
+              >
+                Reset link
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section className="mt-6 grid gap-3 sm:grid-cols-3">
+        <Setting label="Waiting room" on={m.waitingRoomEnabled} />
+        <Setting label="Chat" on={m.chatEnabled} />
+        <Setting label="Participant screen share" on={m.screenShareEnabled} />
+      </section>
+
+      {m.description && <p className="mt-6 whitespace-pre-line text-slate-700">{m.description}</p>}
+
+      <section className="mt-6">
+        <h2 className="mb-3 font-semibold">Expected participants · {m.invitees.length}</h2>
+        <InviteeTable people={m.invitees} />
+      </section>
+    </div>
+  );
+}
+
+function Setting({ label, on }: { label: string; on: boolean }) {
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+      <span>{label}</span>
+      <span className={on ? 'font-medium text-emerald-700' : 'text-slate-400'}>{on ? 'On' : 'Off'}</span>
+    </div>
+  );
+}
