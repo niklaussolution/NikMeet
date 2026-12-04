@@ -33,7 +33,8 @@ export class AuthService {
 
   async userFromToken(token: string): Promise<SessionUser | null> {
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(token);
+      const payload = await this.jwt.verifyAsync<{ sub: string; aud?: string }>(token);
+      if (payload.aud) return null; // participant (attendee) tokens are not host sessions
       const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
       if (!user || !user.isActive) return null;
       return { id: user.id, name: user.name, email: user.email };

@@ -1,0 +1,150 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useDataChannel, useLocalParticipant, useParticipantAttribute, useRoomContext, useRoomInfo } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
+import type { AttendeeRole, Roster } from '@/lib/live';
+
+/** Calls /meetings/:id/... as the current person (host cookie or attendee token). */
+export interface RoomApi {
+  meetingId: string;
+  call<T>(path: string, init?: RequestInit): Promise<T>;
+}
+
+export const RoomApiContext = createContext<RoomApi | null>(null);
+
+export function useRoomApi(): RoomApi {
+  const v = useContext(RoomApiContext);
+  if (!v) throw new Error('RoomApiContext missing');
+  return v;
+}
+
+export interface RoomState {
+  chatEnabled: boolean;
+  locked: boolean;
+}
+
+/** Room-wide settings the server keeps in the LiveKit room metadata. */
+export function useRoomState(): RoomState {
+  const { metadata } = useRoomInfo();
+  try {
+    const s = metadata ? JSON.parse(metadata) : {};
+    return { chatEnabled: s.chatEnabled !== false, locked: s.locked === true };
+  } catch {
+    return { chatEnabled: true, locked: false };
+  }
+}
+
+/** My current role; the server updates it live when the host promotes or demotes me. */
+export function useMyRole(): AttendeeRole {
+  const { localParticipant } = useLocalParticipant();
+  const role = useParticipantAttribute('role', { participant: localParticipant });
+  return (role as AttendeeRole) || 'PARTICIPANT';
+}
+
+/** identity → value of one attribute, for everyone in the room (kept live). */
+export function useAttributeMap(key: string): Record<string, string> {
+  const room = useRoomContext();
+  const [map, setMap] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const compute = () => {
+      const m: Record<string, string> = {};
+      for (const p of [room.localParticipant, ...room.remoteParticipants.values()]) m[p.identity] = p.attributes?.[key] ?? '';
+      setMap(m);
+    };
+    compute();
+    const events = [
+      RoomEvent.ParticipantAttributesChanged,
+      RoomEvent.ParticipantConnected,
+      RoomEvent.ParticipantDisconnected,
+      RoomEvent.Connected,
+    ] as const;
+    events.forEach((e) => room.on(e, compute));
+    return () => {
+      events.forEach((e) => room.off(e, compute));
+    };
+  }, [room, key]);
+  return map;
+}
+
+// ------------------------------------------------------------------- chat
+
+export interface ChatMessage {
+  id: string;
+  body: string;
+  createdAt: string;
+  from: { attendeeId: string; name: string; role: AttendeeRole };
+}
+
+/**
+ * Chat history + live messages. Messages arrive only from the server (a data
+ * packet without a sending participant), so nobody can fake one from a client.
+ */
+export function useChat(isOpen: boolean) {
+  const api = useRoomApi();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [unread, setUnread] = useState(0);
+  const openRef = useRef(isOpen);
+  openRef.current = isOpen;
+
+  const add = useCallback((m: ChatMessage, countUnread: boolean) => {
+    setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
+    if (countUnread && !openRef.current) setUnread((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    api
+      .call<ChatMessage[]>('/live/chat')
+      .then((history) => setMessages((list) => mergeById(history, list)))
+      .catch(() => {});
+  }, [api]);
+
+  useEffect(() => {
+    if (isOpen) setUnread(0);
+  }, [isOpen]);
+
+  useDataChannel('chat', (msg) => {
+    if (msg.from) return; // only trust the server
+    try {
+      add(JSON.parse(new TextDecoder().decode(msg.payload)), true);
+    } catch {
+      /* ignore malformed */
+    }
+  });
+
+  const send = useCallback(
+    async (body: string) => {
+      const m = await api.call<ChatMessage>('/live/chat', { method: 'POST', body: JSON.stringify({ body }) });
+      add(m, false);
+    },
+    [api, add],
+  );
+
+  return { messages, unread, send };
+}
+
+function mergeById(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
+  const seen = new Set(a.map((m) => m.id));
+  return [...a, ...b.filter((m) => !seen.has(m.id))].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+}
+
+// ----------------------------------------------------------------- roster
+
+/** Host/co-host roster, polled while enabled. */
+export function useRoster(enabled: boolean, everyMs = 3000) {
+  const api = useRoomApi();
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const load = useCallback(() => {
+    api.call<Roster>('/roster').then(setRoster).catch(() => {});
+  }, [api]);
+  useEffect(() => {
+    if (!enabled) {
+      setRoster(null);
+      return;
+    }
+    load();
+    const t = setInterval(load, everyMs);
+    return () => clearInterval(t);
+  }, [enabled, load, everyMs]);
+  return { roster, reload: load };
+}

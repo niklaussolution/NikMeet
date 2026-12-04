@@ -22,7 +22,9 @@ export default function MeetingPage() {
 
 function MeetingView() {
   const { id } = useParams<{ id: string }>();
-  const justCreated = useSearchParams().get('created') === '1';
+  const params = useSearchParams();
+  const justCreated = params.get('created') === '1';
+  const justEnded = params.get('ended') === '1';
   const [m, setM] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,6 +33,19 @@ function MeetingView() {
     api<MeetingDetail>(`/meetings/${id}`).then(setM).catch((e) => setError(e.message));
   }, [id]);
   useEffect(load, [load]);
+
+  async function endMeeting() {
+    if (!confirm('End the meeting for everyone?')) return;
+    setBusy(true);
+    try {
+      await api(`/meetings/${id}/end`, { method: 'POST' });
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function action(path: string, confirmText: string) {
     if (!confirm(confirmText)) return;
@@ -62,6 +77,10 @@ function MeetingView() {
         <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Meeting created. Copy the link below and share it.</div>
       )}
 
+      {justEnded && m.status === 'ENDED' && (
+        <div className="mt-4 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700">The meeting has ended.</div>
+      )}
+
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
@@ -83,16 +102,33 @@ function MeetingView() {
             )}
           </p>
         </div>
-        {editable && (
-          <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {m.status === 'LIVE' && (
+            <>
+              <Link href={`/meetings/${m.id}/live`}>
+                <Button>Rejoin as host</Button>
+              </Link>
+              <Button variant="danger" disabled={busy} onClick={endMeeting}>
+                End meeting
+              </Button>
+            </>
+          )}
+          {editable && (
+            <Link href={`/meetings/${m.id}/live`}>
+              <Button>Start meeting</Button>
+            </Link>
+          )}
+          {editable && (
+            <>
             <Link href={`/meetings/${m.id}/edit`}>
               <Button variant="secondary">Edit</Button>
             </Link>
             <Button variant="secondary" disabled={busy} onClick={() => action('cancel', 'Cancel this meeting? The link will stop working for this meeting.')}>
               Cancel meeting
             </Button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {m.status !== 'CANCELLED' && m.status !== 'ENDED' && (

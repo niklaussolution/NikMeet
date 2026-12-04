@@ -14,3 +14,15 @@ html,
 body {
   @apply bg-slate-50 text-ink antialiased;
 }
+
+/* Reactions float up over the video stage. */
+@keyframes nm-float-up {
+  0% { transform: translateY(0) scale(0.8); opacity: 0; }
+  10% { opacity: 1; transform: translateY(-10px) scale(1); }
+  80% { opacity: 1; }
+  100% { transform: translateY(-260px); opacity: 0; }
+}
+.nm-float { animation: nm-float-up 3.4s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .nm-float { animation: none; }
+}
