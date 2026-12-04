@@ -59,6 +59,7 @@ export default function HostLivePage() {
       <MeetingRoom
         grant={grant}
         media={local.media}
+        devices={devices}
         canScreenShare
         title={m.title}
         shareCode={m.series?.joinCode ?? m.joinCode}

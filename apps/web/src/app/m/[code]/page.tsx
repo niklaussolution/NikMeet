@@ -257,6 +257,7 @@ export default function JoinPage() {
       <MeetingRoom
         grant={phase.grant}
         media={local.media}
+        devices={devices}
         canScreenShare={phase.grant.meeting.screenShareEnabled}
         title={phase.grant.meeting.title}
         api={{ meetingId, call: (path, init) => attendeeApi(`/meetings/${meetingId}${path}`, token, init) }}

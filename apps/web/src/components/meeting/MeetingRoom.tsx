@@ -27,13 +27,13 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, RoomEvent, Track, facingModeFromLocalTrack, type LocalVideoTrack, type RoomOptions } from 'livekit-client';
-import type { MediaGrant } from '@/lib/live';
+import type { DeviceChoices, MediaGrant } from '@/lib/live';
 import { ROLE_LABEL } from '@/lib/live';
 import { joinUrl } from '@/lib/meetings';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
-import type { LocalMedia } from './useLocalMedia';
+import { deviceErrorText, type LocalMedia } from './useLocalMedia';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -70,6 +70,7 @@ function screenShareSupported() {
 export function MeetingRoom({
   grant,
   media,
+  devices,
   canScreenShare,
   api,
   title,
@@ -79,6 +80,8 @@ export function MeetingRoom({
   grant: MediaGrant;
   /** Mic/camera already opened on the device check; published as they are. */
   media: LocalMedia;
+  /** What the person chose on the device check (mic/camera on or off). */
+  devices: DeviceChoices;
   canScreenShare: boolean;
   api: RoomApi;
   title: string;
@@ -108,10 +111,9 @@ export function MeetingRoom({
         // Inline: LiveKit's unlayered CSS (height: 100%) would override Tailwind utilities.
         style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}
       >
-        <PublishLocalMedia media={media} />
         <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} />
+          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} media={media} devices={devices} />
         </LayoutContextProvider>
         <RoomAudioRenderer />
         {/* Phones may block sound until the person taps once. */}
@@ -137,20 +139,36 @@ export function MeetingRoom({
   );
 }
 
-/** Publishes the lobby's mic/camera tracks once the room is connected. */
-function PublishLocalMedia({ media }: { media: LocalMedia }) {
+/**
+ * Once connected: publishes the mic/camera opened on the device check. If one
+ * of them is no longer usable (phones end tracks when the app goes to the
+ * background, or it failed earlier) but the person wanted it on, it is opened
+ * again here. Failures are shown, never silent.
+ */
+function PublishLocalMedia({ media, devices, notify }: { media: LocalMedia; devices: DeviceChoices; notify: (t: string) => void }) {
   const room = useRoomContext();
   const done = useRef(false);
   useEffect(() => {
+    const live = (t?: { mediaStreamTrack: MediaStreamTrack }) => !!t && t.mediaStreamTrack.readyState === 'live';
     const publish = async () => {
       if (done.current) return;
       done.current = true;
       const lp = room.localParticipant;
-      if (media.audio && media.audio.mediaStreamTrack.readyState === 'live') {
-        await lp.publishTrack(media.audio, { source: Track.Source.Microphone }).catch(() => {});
+      if (devices.micOn) {
+        try {
+          if (live(media.audio)) await lp.publishTrack(media.audio!, { source: Track.Source.Microphone });
+          else await lp.setMicrophoneEnabled(true);
+        } catch (e) {
+          notify(deviceErrorText(e as Error, 'audio'));
+        }
       }
-      if (media.video && media.video.mediaStreamTrack.readyState === 'live') {
-        await lp.publishTrack(media.video, { source: Track.Source.Camera }).catch(() => {});
+      if (devices.camOn) {
+        try {
+          if (live(media.video)) await lp.publishTrack(media.video!, { source: Track.Source.Camera });
+          else await lp.setCameraEnabled(true);
+        } catch (e) {
+          notify(deviceErrorText(e as Error, 'video'));
+        }
       }
     };
     if (room.state === ConnectionState.Connected) void publish();
@@ -158,7 +176,7 @@ function PublishLocalMedia({ media }: { media: LocalMedia }) {
     return () => {
       room.off(RoomEvent.Connected, publish);
     };
-  }, [room, media]);
+  }, [room, media, devices, notify]);
   return null;
 }
 
@@ -191,7 +209,19 @@ interface ChatPopup {
   body: string;
 }
 
-function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
+function RoomLayout({
+  title,
+  shareCode,
+  canScreenShare,
+  media,
+  devices,
+}: {
+  title: string;
+  shareCode?: string;
+  canScreenShare: boolean;
+  media: LocalMedia;
+  devices: DeviceChoices;
+}) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
   const api = useRoomApi();
@@ -218,7 +248,7 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
   const notify = useCallback((text: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), text.length > 80 ? 9000 : 4000);
   }, []);
 
   // The host opens with the people panel on wide screens; tell people when their role changes.
@@ -249,6 +279,7 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
 
   return (
     <>
+      <PublishLocalMedia media={media} devices={devices} notify={notify} />
       <Header title={title} shareCode={shareCode} notify={notify} />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -261,14 +292,14 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
             className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
             style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
           >
-            <TrackToggle source={Track.Source.Microphone} showIcon className="nm-ctl" aria-label="Microphone">
+            <TrackToggle source={Track.Source.Microphone} showIcon className="nm-ctl" aria-label="Microphone" onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}>
               <span className="nm-ctl-label">Mic</span>
             </TrackToggle>
-            <TrackToggle source={Track.Source.Camera} showIcon className="nm-ctl" aria-label="Camera">
+            <TrackToggle source={Track.Source.Camera} showIcon className="nm-ctl" aria-label="Camera" onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}>
               <span className="nm-ctl-label">Camera</span>
             </TrackToggle>
             {canScreenShare && (
-              <TrackToggle source={Track.Source.ScreenShare} showIcon className="nm-ctl" aria-label="Share screen" captureOptions={{ audio: true, selfBrowserSurface: 'exclude' }}>
+              <TrackToggle source={Track.Source.ScreenShare} showIcon className="nm-ctl" aria-label="Share screen" captureOptions={{ audio: true, selfBrowserSurface: 'exclude' }} onDeviceError={(e) => notify(e.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : `Could not share the screen (${e.message}).`)}>
                 <span className="nm-ctl-label">Share</span>
               </TrackToggle>
             )}
