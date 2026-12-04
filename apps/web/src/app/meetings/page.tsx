@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
+import { DeleteDialog, TrashButton, meetingDeleteCopy } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
 import { describeSeries, formatDate, formatTime, formatDateTime, MeetingListItem, SeriesListItem, statusInfo } from '@/lib/meetings';
 
@@ -40,7 +41,7 @@ function Meetings() {
         </Link>
       </div>
 
-      <div className="mt-6 flex gap-1 border-b border-slate-200 text-sm">
+      <div className="mt-6 flex gap-1 overflow-x-auto border-b border-slate-200 text-sm">
         {(
           [
             ['upcoming', 'Upcoming'],
@@ -51,7 +52,7 @@ function Meetings() {
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-4 py-2.5 font-medium ${tab === t ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-ink'}`}
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 font-medium sm:px-4 ${tab === t ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-ink'}`}
           >
             {label}
           </button>
@@ -66,6 +67,7 @@ function Meetings() {
 function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
   const [items, setItems] = useState<MeetingListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState<MeetingListItem | null>(null);
 
   useEffect(() => {
     setItems(null);
@@ -91,8 +93,23 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
     groups.set(key, [...(groups.get(key) ?? []), m]);
   }
 
+  const copy = target ? meetingDeleteCopy(target) : null;
+
   return (
     <div className="space-y-6">
+      <DeleteDialog
+        open={!!target}
+        title={copy?.title ?? ''}
+        message={copy?.message}
+        confirmLabel={copy?.confirm}
+        onClose={() => setTarget(null)}
+        onConfirm={async () => {
+          const t = target!;
+          await api(`/meetings/${t.id}`, { method: 'DELETE' });
+          setItems((list) => list?.filter((x) => x.id !== t.id) ?? null);
+          setTarget(null);
+        }}
+      />
       {[...groups.entries()].map(([day, list]) => (
         <section key={day}>
           <h2 className="mb-2 text-sm font-semibold text-slate-500">{day}</h2>
@@ -103,9 +120,9 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
                 <Link
                   key={m.id}
                   href={`/meetings/${m.id}`}
-                  className="flex flex-wrap items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50"
+                  className="flex items-center gap-3 border-b border-slate-100 px-3 py-3 last:border-0 hover:bg-slate-50 sm:gap-4 sm:px-4"
                 >
-                  <div className="w-24 shrink-0 text-sm font-medium tabular-nums">
+                  <div className="w-16 shrink-0 text-sm font-medium tabular-nums sm:w-24">
                     {formatTime(m.scheduledStart)}
                     <div className="text-xs font-normal text-slate-500">to {formatTime(m.scheduledEnd)}</div>
                   </div>
@@ -118,8 +135,18 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
                       <span>· Host {m.host.name}</span>
                     </div>
                   </div>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
-                  {view === 'upcoming' && m.status !== 'CANCELLED' && <CopyLink code={m.series?.joinCode ?? m.joinCode} compact />}
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                  {view === 'upcoming' && m.status !== 'CANCELLED' && (
+                    <span className="hidden sm:inline">
+                      <CopyLink code={m.series?.joinCode ?? m.joinCode} compact />
+                    </span>
+                  )}
+                  <TrashButton
+                    label={`Delete ${m.title}`}
+                    disabled={m.status === 'LIVE'}
+                    title={m.status === 'LIVE' ? 'End the meeting before deleting it' : m.seriesId && view === 'upcoming' ? 'Skip this session' : 'Delete'}
+                    onClick={() => setTarget(m)}
+                  />
                 </Link>
               );
             })}
@@ -133,6 +160,7 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
 function ClassesList() {
   const [items, setItems] = useState<SeriesListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState<SeriesListItem | null>(null);
 
   useEffect(() => {
     api<SeriesListItem[]>('/series').then(setItems).catch((e) => setError(e.message));
@@ -150,6 +178,27 @@ function ClassesList() {
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      <DeleteDialog
+        open={!!target}
+        title="Delete recurring class?"
+        confirmLabel="Delete class"
+        typeToConfirm="DELETE"
+        message={
+          <>
+            <p>
+              <b>{target?.title}</b> will be deleted with <b>all its sessions, past attendance and chat</b>. The class link stops working.
+            </p>
+            <p>This cannot be undone. Download the attendance register first if you need it. To only stop new sessions, use <b>Stop class</b> instead.</p>
+          </>
+        }
+        onClose={() => setTarget(null)}
+        onConfirm={async () => {
+          const t = target!;
+          await api(`/series/${t.id}`, { method: 'DELETE' });
+          setItems((list) => list?.filter((x) => x.id !== t.id) ?? null);
+          setTarget(null);
+        }}
+      />
       {items.map((s) => (
         <Link key={s.id} href={`/classes/${s.id}`} className="rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand-500 hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
@@ -167,7 +216,15 @@ function ClassesList() {
             <span className="text-xs text-slate-500">
               {s.nextSession ? `Next: ${formatDateTime(s.nextSession.scheduledStart)}` : 'No upcoming session'}
             </span>
-            {s.isActive && <CopyLink code={s.joinCode} compact />}
+            <span className="flex items-center gap-1">
+              {s.isActive && <CopyLink code={s.joinCode} compact />}
+              <TrashButton
+                label={`Delete class ${s.title}`}
+                disabled={s.nextSession?.status === 'LIVE'}
+                title={s.nextSession?.status === 'LIVE' ? 'A session is live. End it before deleting the class' : 'Delete class'}
+                onClick={() => setTarget(s)}
+              />
+            </span>
           </div>
         </Link>
       ))}

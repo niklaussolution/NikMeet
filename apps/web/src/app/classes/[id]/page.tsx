@@ -2,11 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { InviteeTable } from '@/components/InviteeTable';
+import { DeleteDialog } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
 import { describeSeries, formatDateTime, formatTime, SeriesDetail, statusInfo } from '@/lib/meetings';
 
@@ -23,6 +24,8 @@ export default function ClassPage() {
 function ClassView() {
   const { id } = useParams<{ id: string }>();
   const justCreated = useSearchParams().get('created') === '1';
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [s, setS] = useState<SeriesDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,8 +94,30 @@ function ClassView() {
             </Button>
           </>
           )}
+          <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setDeleting(true)}>
+            Delete class
+          </Button>
         </div>
       </div>
+      <DeleteDialog
+        open={deleting}
+        title="Delete recurring class?"
+        confirmLabel="Delete class"
+        typeToConfirm="DELETE"
+        message={
+          <>
+            <p>
+              <b>{s.title}</b> will be deleted with <b>all its sessions, past attendance and chat</b>. The class link stops working.
+            </p>
+            <p>This cannot be undone. Download the attendance register first if you need it.{s.isActive ? ' To only stop new sessions, use Stop class instead.' : ''}</p>
+          </>
+        }
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          await api(`/series/${s.id}`, { method: 'DELETE' });
+          router.replace('/meetings?tab=classes');
+        }}
+      />
 
       {s.isActive && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">

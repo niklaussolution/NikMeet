@@ -8,6 +8,7 @@ import type { AttendeeStatus, DeviceChoices, MediaGrant } from '@/lib/live';
 import { Button, Field, inputClass } from '@/components/ui';
 import { DevicePreview } from '@/components/meeting/DevicePreview';
 import { MeetingRoom, type LeaveReason } from '@/components/meeting/MeetingRoom';
+import { useLocalMedia } from '@/components/meeting/useLocalMedia';
 
 interface PublicMeeting {
   id: string;
@@ -39,6 +40,37 @@ const RETRY_FULL_MS = 10000;
 
 const tokenKey = (code: string) => `nikmeet:attendee:${code}`;
 
+/** Emails used to join from this device, newest first (kept only on this device). */
+const RECENT_KEY = 'nikmeet:recent-identities';
+interface RecentIdentity {
+  name: string;
+  email: string;
+}
+function loadRecent(): RecentIdentity[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.email === 'string' && typeof x.name === 'string').slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+function rememberIdentity(id: RecentIdentity) {
+  const email = id.email.trim().toLowerCase();
+  const list = [{ name: id.name.trim(), email }, ...loadRecent().filter((x) => x.email !== email)].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    /* storage full or blocked: not important */
+  }
+}
+function forgetIdentity(email: string) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(loadRecent().filter((x) => x.email !== email)));
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Calls an attendee endpoint with the join token as a Bearer header. */
 function attendeeApi<T>(path: string, token: string, init: RequestInit = {}) {
   return api<T>(path, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } });
@@ -59,6 +91,23 @@ export default function JoinPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
   const lastFullAttempt = useRef(0);
+  const [recent, setRecent] = useState<RecentIdentity[]>([]);
+  const [typing, setTyping] = useState(false);
+
+  // Camera/mic are opened once here and carried into the room.
+  const mediaActive = phase.kind === 'form' || phase.kind === 'waiting' || phase.kind === 'room';
+  const local = useLocalMedia(mediaActive, devices, setDevices);
+
+  useEffect(() => {
+    const r = loadRecent();
+    setRecent(r);
+    if (r.length === 0) setTyping(true);
+    else {
+      // Pre-select the last one used on this device.
+      setName((n) => n || r[0]!.name);
+      setEmail((e) => e || r[0]!.email);
+    }
+  }, []);
 
   const forget = useCallback(() => {
     tokenRef.current = null;
@@ -173,6 +222,7 @@ export default function JoinPage() {
       });
       tokenRef.current = r.attendeeToken;
       sessionStorage.setItem(tokenKey(code), r.attendeeToken);
+      rememberIdentity({ name, email });
       lastFullAttempt.current = 0;
       await applyStatus({ attendee: r.attendee, meeting: r.meeting });
     } catch (err) {
@@ -206,7 +256,7 @@ export default function JoinPage() {
     return (
       <MeetingRoom
         grant={phase.grant}
-        devices={devices}
+        media={local.media}
         canScreenShare={phase.grant.meeting.screenShareEnabled}
         title={phase.grant.meeting.title}
         api={{ meetingId, call: (path, init) => attendeeApi(`/meetings/${meetingId}${path}`, token, init) }}
@@ -219,9 +269,9 @@ export default function JoinPage() {
   const showLobby = phase.kind === 'form' || phase.kind === 'waiting';
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-start justify-center px-3 py-4 sm:items-center sm:px-4 sm:py-10">
       <div className={`w-full ${showLobby ? 'max-w-4xl' : 'max-w-md'}`}>
-        <div className="mb-6 flex items-center justify-center gap-3">
+        <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">NM</div>
           <span className="text-lg font-semibold">Niklaus Meet</span>
         </div>
@@ -235,8 +285,8 @@ export default function JoinPage() {
         )}
 
         {showLobby && m && (
-          <div className="grid items-start gap-6 md:grid-cols-[1.4fr_1fr]">
-            <DevicePreview value={devices} onChange={setDevices} name={name} />
+          <div className="grid items-start gap-4 sm:gap-6 md:grid-cols-[1.4fr_1fr]">
+            <DevicePreview value={devices} onChange={setDevices} name={name} media={local.media} error={local.error} starting={local.starting} />
             <Card>
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{m.kind === 'CLASS' ? 'Class' : 'Meeting'}</p>
               <h1 className="mt-1 text-xl font-semibold">{m.title}</h1>
@@ -247,20 +297,94 @@ export default function JoinPage() {
 
               {phase.kind === 'form' && (
                 <form onSubmit={submit} className="mt-5 space-y-3" noValidate>
-                  <Field label="Your name">
-                    <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" required />
-                  </Field>
-                  <Field label="Email" hint="Use the email your host has for you.">
-                    <input
-                      className={inputClass}
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      maxLength={254}
-                      autoComplete="email"
-                      required
-                    />
-                  </Field>
+                  {recent.length > 0 && (
+                    <fieldset>
+                      <legend className="mb-2 text-sm font-medium">Join as</legend>
+                      <div className="space-y-2">
+                        {recent.map((r) => {
+                          const picked = !typing && email.trim().toLowerCase() === r.email;
+                          return (
+                            <div key={r.email} className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                aria-pressed={picked}
+                                onClick={() => {
+                                  setName(r.name);
+                                  setEmail(r.email);
+                                  setTyping(false);
+                                }}
+                                className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                                  picked ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-100' : 'border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">
+                                  {(r.name || r.email)[0]!.toUpperCase()}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium">{r.name}</span>
+                                  <span className="block truncate text-xs text-slate-500">{r.email}</span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${r.email} from this device`}
+                                title="Remove from this device"
+                                onClick={() => {
+                                  forgetIdentity(r.email);
+                                  const left = recent.filter((x) => x.email !== r.email);
+                                  setRecent(left);
+                                  if (email.trim().toLowerCase() === r.email) {
+                                    setEmail('');
+                                    setName('');
+                                  }
+                                  if (left.length === 0) setTyping(true);
+                                }}
+                                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-ink"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })}
+                        {!typing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTyping(true);
+                              setName('');
+                              setEmail('');
+                            }}
+                            className="w-full rounded-xl border border-dashed border-slate-300 px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-50"
+                          >
+                            + Use another email
+                          </button>
+                        )}
+                      </div>
+                    </fieldset>
+                  )}
+                  {typing && (
+                    <>
+                      <Field label="Your name">
+                        <input className={inputClass} name="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" required />
+                      </Field>
+                      <Field label="Email" hint="Use the email your host has for you. Your phone may suggest the email you are signed in with.">
+                        <input
+                          className={inputClass}
+                          type="email"
+                          name="email"
+                          inputMode="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          maxLength={254}
+                          autoComplete="email"
+                          required
+                        />
+                      </Field>
+                    </>
+                  )}
                   {formError && <p className="text-sm text-red-600">{formError}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !name.trim() || !email.trim()}>
                     {busy ? 'Joining…' : 'Ask to join'}

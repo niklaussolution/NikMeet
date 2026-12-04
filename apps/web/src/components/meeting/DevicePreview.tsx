@@ -1,32 +1,32 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePreviewTracks } from '@livekit/components-react';
-import { Track, type LocalVideoTrack } from 'livekit-client';
+import { useEffect, useRef } from 'react';
+import { CameraDisabledIcon, CameraIcon, MicDisabledIcon, MicIcon } from '@livekit/components-react';
 import type { DeviceChoices } from '@/lib/live';
+import type { LocalMedia } from './useLocalMedia';
 
 /**
  * Camera preview with mic/camera toggles, shown before joining so people can
- * check their devices. Tracks are released when the component unmounts.
+ * check their devices. The tracks belong to the page (useLocalMedia) so the
+ * same ones carry on into the room.
  */
 export function DevicePreview({
   value,
   onChange,
+  media,
+  error,
+  starting,
   name,
 }: {
   value: DeviceChoices;
   onChange: (v: DeviceChoices) => void;
+  media: LocalMedia;
+  error: string | null;
+  starting: { audio: boolean; video: boolean };
   name?: string;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const options = useMemo(() => ({ audio: value.micOn, video: value.camOn }), [value.micOn, value.camOn]);
-  const tracks = usePreviewTracks(options, (e) => {
-    setError(deviceErrorText(e));
-    // Join with devices off rather than failing inside the room; people can turn them back on to retry.
-    onChange({ micOn: false, camOn: false });
-  });
-  const video = tracks?.find((t) => t.kind === Track.Kind.Video) as LocalVideoTrack | undefined;
   const videoEl = useRef<HTMLVideoElement>(null);
+  const video = media.video;
 
   useEffect(() => {
     if (!video || !videoEl.current) return;
@@ -37,10 +37,6 @@ export function DevicePreview({
     };
   }, [video]);
 
-  useEffect(() => {
-    if (tracks && tracks.length > 0) setError(null);
-  }, [tracks]);
-
   const initials = (name ?? '')
     .split(/\s+/)
     .filter(Boolean)
@@ -50,26 +46,31 @@ export function DevicePreview({
 
   return (
     <div>
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-slate-900">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-900 sm:aspect-video">
         {value.camOn && video ? (
           <video ref={videoEl} className="h-full w-full -scale-x-100 object-cover" muted playsInline autoPlay />
         ) : (
-          <div className="flex h-full w-full items-center justify-center">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-700 text-2xl font-semibold text-white">
               {initials || '🙂'}
             </div>
+            {value.camOn && starting.video && <p className="text-sm text-slate-300">Starting camera…</p>}
           </div>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex justify-center gap-3 p-3">
+        <div className="absolute inset-x-0 bottom-0 flex justify-center gap-4 p-3">
           <Toggle on={value.micOn} label={value.micOn ? 'Turn off microphone' : 'Turn on microphone'} onClick={() => onChange({ ...value, micOn: !value.micOn })}>
-            {value.micOn ? 'Mic on' : 'Mic off'}
+            {value.micOn ? <MicIcon /> : <MicDisabledIcon />}
           </Toggle>
           <Toggle on={value.camOn} label={value.camOn ? 'Turn off camera' : 'Turn on camera'} onClick={() => onChange({ ...value, camOn: !value.camOn })}>
-            {value.camOn ? 'Camera on' : 'Camera off'}
+            {value.camOn ? <CameraIcon /> : <CameraDisabledIcon />}
           </Toggle>
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-amber-700">{error}</p>}
+      {error && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -79,18 +80,14 @@ function Toggle({ on, label, onClick, children }: { on: boolean; label: string; 
     <button
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={on}
       onClick={onClick}
-      className={`rounded-full px-4 py-2 text-sm font-medium shadow ${on ? 'bg-white/90 text-ink hover:bg-white' : 'bg-red-600 text-white hover:bg-red-700'}`}
+      className={`flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition [&_svg]:h-5 [&_svg]:w-5 ${
+        on ? 'bg-white/90 text-ink hover:bg-white' : 'bg-red-600 text-white hover:bg-red-700'
+      }`}
     >
       {children}
     </button>
   );
-}
-
-function deviceErrorText(e: Error): string {
-  if (e.name === 'NotAllowedError') return 'Camera or microphone permission was blocked. Allow it in your browser’s address bar, or join with them off.';
-  if (e.name === 'NotFoundError') return 'No camera or microphone was found. You can still join with them off.';
-  if (e.name === 'NotReadableError') return 'Your camera or microphone is being used by another app.';
-  return `Could not start your camera or microphone (${e.message}).`;
 }

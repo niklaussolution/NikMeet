@@ -26,3 +26,39 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .nm-float { animation: none; }
 }
+
+/* ---- Meeting control bar (LiveKit buttons + ours), sized for thumbs ---- */
+[data-lk-theme] .nm-ctl {
+  height: 44px;
+  min-width: 44px;
+  padding: 0 0.7rem;
+  justify-content: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+[data-lk-theme] .nm-ctl svg { flex-shrink: 0; }
+.nm-ctl-label { display: none; }
+@media (min-width: 1024px) {
+  .nm-ctl-label { display: inline; }
+}
+@media (max-width: 639px) {
+  [data-lk-theme] .nm-ctl { width: 44px; padding: 0; }
+}
+[data-lk-theme] .nm-leave { background-color: var(--lk-danger, #e53935); color: #fff; }
+[data-lk-theme] .nm-leave:hover { background-color: #c62828; }
+
+/* Screen share on phones: shared screen on top, people in a strip below. */
+@media (max-width: 600px) {
+  [data-lk-theme] .lk-focus-layout { grid-template-rows: minmax(0, 1fr) 88px; }
+  [data-lk-theme] .lk-focus-layout > .lk-carousel { order: 2; }
+}
+
+/* Host / co-host chat popups slide in. */
+@keyframes nm-pop-in {
+  from { transform: translateY(-8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.nm-pop { animation: nm-pop-in 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .nm-pop { animation: none; }
+}

@@ -9,6 +9,7 @@ import type { DeviceChoices, MediaGrant } from '@/lib/live';
 import { Button } from '@/components/ui';
 import { DevicePreview } from '@/components/meeting/DevicePreview';
 import { MeetingRoom, type LeaveReason } from '@/components/meeting/MeetingRoom';
+import { useLocalMedia } from '@/components/meeting/useLocalMedia';
 
 /** Host's view of a live meeting: device check, then the room with a people panel. */
 export default function HostLivePage() {
@@ -19,6 +20,9 @@ export default function HostLivePage() {
   const [devices, setDevices] = useState<DeviceChoices>({ micOn: true, camOn: true });
   const [grant, setGrant] = useState<MediaGrant | null>(null);
   const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(false);
+  // Camera/mic opened once on the device check and carried into the room.
+  const local = useLocalMedia(!!m && !left && m.status !== 'ENDED' && m.status !== 'CANCELLED', devices, setDevices);
 
   useEffect(() => {
     api<MeetingDetail>(`/meetings/${id}`)
@@ -44,6 +48,7 @@ export default function HostLivePage() {
   const onLeave = useCallback(
     (reason: LeaveReason) => {
       setGrant(null);
+      setLeft(true);
       router.push(`/meetings/${id}${reason === 'ended' ? '?ended=1' : ''}`);
     },
     [id, router],
@@ -53,7 +58,7 @@ export default function HostLivePage() {
     return (
       <MeetingRoom
         grant={grant}
-        devices={devices}
+        media={local.media}
         canScreenShare
         title={m.title}
         shareCode={m.series?.joinCode ?? m.joinCode}
@@ -64,7 +69,7 @@ export default function HostLivePage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-start justify-center px-3 py-4 sm:items-center sm:px-4 sm:py-10">
       <div className="w-full max-w-4xl">
         <Link href={`/meetings/${id}`} className="text-sm text-slate-500 hover:text-ink">
           ← Back to meeting
@@ -72,8 +77,8 @@ export default function HostLivePage() {
         {!m && !error && <p className="mt-6 text-slate-500">Loading…</p>}
         {error && !m && <p className="mt-6 text-red-600">{error}</p>}
         {m && (
-          <div className="mt-4 grid items-start gap-6 md:grid-cols-[1.4fr_1fr]">
-            <DevicePreview value={devices} onChange={setDevices} />
+          <div className="mt-4 grid items-start gap-4 sm:gap-6 md:grid-cols-[1.4fr_1fr]">
+            <DevicePreview value={devices} onChange={setDevices} media={local.media} error={local.error} starting={local.starting} />
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <h1 className="text-xl font-semibold">{m.title}</h1>
               <p className="mt-1 text-sm text-slate-500">

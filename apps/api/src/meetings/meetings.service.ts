@@ -170,6 +170,31 @@ export class MeetingsService {
     return this.getMeeting(id);
   }
 
+  /**
+   * Deletes a meeting. A live one must be ended first.
+   * An upcoming session of a recurring class is skipped instead (kept as
+   * cancelled and hidden), otherwise the class would simply recreate it.
+   * Anything else is removed with its join records, chat and attendance.
+   */
+  async deleteMeeting(id: string, actor: SessionUser) {
+    const m = await this.prisma.meeting.findUnique({
+      where: { id },
+      select: { id: true, title: true, status: true, seriesId: true, scheduledStart: true, scheduledEnd: true, _count: { select: { attendance: true } } },
+    });
+    if (!m) throw new NotFoundException('Meeting not found');
+    if (m.status === MeetingStatus.LIVE) throw new BadRequestException('This meeting is live. End it first, then delete it.');
+
+    const meta = { title: m.title, status: m.status, scheduledStart: m.scheduledStart, attendanceRecords: m._count.attendance };
+    if (m.seriesId && m.scheduledEnd && m.scheduledEnd.getTime() >= Date.now()) {
+      await this.prisma.meeting.update({ where: { id }, data: { status: MeetingStatus.CANCELLED } });
+      await this.audit(actor, 'meeting.skip', 'meeting', id, meta);
+      return { deleted: false, skipped: true };
+    }
+    await this.prisma.meeting.delete({ where: { id } });
+    await this.audit(actor, 'meeting.delete', 'meeting', id, meta);
+    return { deleted: true, skipped: false };
+  }
+
   async regenerateMeetingLink(id: string, actor: SessionUser) {
     await this.editableMeeting(id);
     await this.prisma.meeting.update({ where: { id }, data: { joinCode: await this.uniqueJoinCode() } });
@@ -190,7 +215,9 @@ export class MeetingsService {
         ? {
             OR: [
               { status: MeetingStatus.ENDED },
-              { status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.CANCELLED] }, scheduledEnd: { lt: now } },
+              { status: MeetingStatus.SCHEDULED, scheduledEnd: { lt: now } },
+              // Cancelled one-off meetings only: cancelled class sessions were skipped or never happened.
+              { status: MeetingStatus.CANCELLED, seriesId: null, scheduledEnd: { lt: now } },
             ],
           }
         : {
@@ -358,6 +385,24 @@ export class MeetingsService {
     ]);
     await this.audit(actor, 'series.stop', 'series', id);
     return this.getSeries(id);
+  }
+
+  /** Deletes a recurring class with all its sessions, their attendance and chat. */
+  async deleteSeries(id: string, actor: SessionUser) {
+    const s = await this.prisma.meetingSeries.findUnique({ where: { id }, select: { id: true, title: true } });
+    if (!s) throw new NotFoundException('Class not found');
+    const live = await this.prisma.meeting.count({ where: { seriesId: id, status: MeetingStatus.LIVE } });
+    if (live) throw new BadRequestException('A session of this class is live. End it first, then delete the class.');
+    const [sessions, attendance] = await Promise.all([
+      this.prisma.meeting.count({ where: { seriesId: id, status: { not: MeetingStatus.CANCELLED } } }),
+      this.prisma.attendance.count({ where: { meeting: { seriesId: id } } }),
+    ]);
+    await this.prisma.$transaction([
+      this.prisma.meeting.deleteMany({ where: { seriesId: id } }),
+      this.prisma.meetingSeries.delete({ where: { id } }),
+    ]);
+    await this.audit(actor, 'series.delete', 'series', id, { title: s.title, sessions, attendanceRecords: attendance });
+    return { deleted: true, sessions, attendanceRecords: attendance };
   }
 
   async regenerateSeriesLink(id: string, actor: SessionUser) {

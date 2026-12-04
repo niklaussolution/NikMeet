@@ -2,12 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { InviteeTable } from '@/components/InviteeTable';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
+import { DeleteDialog, meetingDeleteCopy } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
 import { formatDateTime, formatDuration, formatTime, MeetingDetail, statusInfo } from '@/lib/meetings';
 
@@ -26,6 +27,8 @@ function MeetingView() {
   const params = useSearchParams();
   const justCreated = params.get('created') === '1';
   const justEnded = params.get('ended') === '1';
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const [m, setM] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,6 +71,7 @@ function MeetingView() {
   const editable = m.status === 'SCHEDULED' && new Date(m.scheduledEnd).getTime() > Date.now();
   const minutes = Math.round((new Date(m.scheduledEnd).getTime() - new Date(m.scheduledStart).getTime()) / 60000);
   const shareCode = m.series?.joinCode ?? m.joinCode;
+  const del = meetingDeleteCopy(m);
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -130,8 +134,24 @@ function MeetingView() {
             </Button>
             </>
           )}
+          {m.status !== 'LIVE' && (
+            <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setDeleting(true)}>
+              {m.seriesId && new Date(m.scheduledEnd).getTime() >= Date.now() ? 'Skip session' : 'Delete'}
+            </Button>
+          )}
         </div>
       </div>
+      <DeleteDialog
+        open={deleting}
+        title={del.title}
+        message={del.message}
+        confirmLabel={del.confirm}
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          await api(`/meetings/${m.id}`, { method: 'DELETE' });
+          router.replace(m.series ? `/classes/${m.series.id}` : `/meetings?tab=${m.status === 'ENDED' ? 'past' : 'upcoming'}`);
+        }}
+      />
 
       {m.status !== 'CANCELLED' && m.status !== 'ENDED' && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">

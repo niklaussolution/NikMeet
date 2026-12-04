@@ -4,28 +4,36 @@ import '@livekit/components-styles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CarouselLayout,
+  ChatIcon,
   ConnectionStateToast,
-  ControlBar,
+  DisconnectButton,
   FocusLayout,
   FocusLayoutContainer,
   GridLayout,
   LayoutContextProvider,
+  LeaveIcon,
   LiveKitRoom,
   ParticipantTile,
   RoomAudioRenderer,
+  StartAudio,
+  TrackToggle,
   isTrackReference,
   useDataChannel,
   useLocalParticipant,
   useMaybeTrackRefContext,
   useParticipantAttributes,
+  useParticipants,
+  useRoomContext,
   useTracks,
 } from '@livekit/components-react';
-import { DisconnectReason, Track } from 'livekit-client';
-import type { DeviceChoices, MediaGrant } from '@/lib/live';
+import { ConnectionState, DisconnectReason, RoomEvent, Track, facingModeFromLocalTrack, type LocalVideoTrack, type RoomOptions } from 'livekit-client';
+import type { MediaGrant } from '@/lib/live';
+import { ROLE_LABEL } from '@/lib/live';
 import { joinUrl } from '@/lib/meetings';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
-import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster } from './roomHooks';
+import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
+import type { LocalMedia } from './useLocalMedia';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -45,10 +53,23 @@ function toLeaveReason(r?: DisconnectReason): LeaveReason {
   }
 }
 
+// Phones on mobile data: send several qualities and only receive what fits on screen.
+const ROOM_OPTIONS: RoomOptions = {
+  adaptiveStream: true,
+  dynacast: true,
+  publishDefaults: { simulcast: true },
+};
+
+/** Screen sharing works in desktop browsers only. */
+function screenShareSupported() {
+  if (typeof navigator === 'undefined') return false;
+  return !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
 /** The live video room: header, video stage with controls, side panels. */
 export function MeetingRoom({
   grant,
-  devices,
+  media,
   canScreenShare,
   api,
   title,
@@ -56,7 +77,8 @@ export function MeetingRoom({
   onLeave,
 }: {
   grant: MediaGrant;
-  devices: DeviceChoices;
+  /** Mic/camera already opened on the device check; published as they are. */
+  media: LocalMedia;
   canScreenShare: boolean;
   api: RoomApi;
   title: string;
@@ -77,32 +99,117 @@ export function MeetingRoom({
         serverUrl={grant.serverUrl}
         token={grant.token}
         connect
-        audio={devices.micOn}
-        video={devices.camOn}
+        // Devices are published from `media` below, never requested a second time.
+        audio={false}
+        video={false}
+        options={ROOM_OPTIONS}
         onDisconnected={(r) => onLeave(toLeaveReason(r))}
         data-lk-theme="default"
         // Inline: LiveKit's unlayered CSS (height: 100%) would override Tailwind utilities.
         style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}
       >
+        <PublishLocalMedia media={media} />
+        <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare} />
+          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} />
         </LayoutContextProvider>
         <RoomAudioRenderer />
+        {/* Phones may block sound until the person taps once. */}
+        <StartAudio
+          label="Tap to turn on sound"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            top: '40%',
+            transform: 'translateX(-50%)',
+            zIndex: 60,
+            background: 'var(--color-brand-600, #2563eb)',
+            color: 'white',
+            padding: '0.85rem 1.4rem',
+            borderRadius: '9999px',
+            fontWeight: 600,
+            boxShadow: '0 10px 25px rgba(0,0,0,.35)',
+          }}
+        />
         <ConnectionStateToast />
       </LiveKitRoom>
     </RoomApiContext.Provider>
   );
 }
 
+/** Publishes the lobby's mic/camera tracks once the room is connected. */
+function PublishLocalMedia({ media }: { media: LocalMedia }) {
+  const room = useRoomContext();
+  const done = useRef(false);
+  useEffect(() => {
+    const publish = async () => {
+      if (done.current) return;
+      done.current = true;
+      const lp = room.localParticipant;
+      if (media.audio && media.audio.mediaStreamTrack.readyState === 'live') {
+        await lp.publishTrack(media.audio, { source: Track.Source.Microphone }).catch(() => {});
+      }
+      if (media.video && media.video.mediaStreamTrack.readyState === 'live') {
+        await lp.publishTrack(media.video, { source: Track.Source.Camera }).catch(() => {});
+      }
+    };
+    if (room.state === ConnectionState.Connected) void publish();
+    else room.on(RoomEvent.Connected, publish);
+    return () => {
+      room.off(RoomEvent.Connected, publish);
+    };
+  }, [room, media]);
+  return null;
+}
+
+/** Stops the phone screen from sleeping during the class (where supported). */
+function KeepScreenAwake() {
+  useEffect(() => {
+    type Sentinel = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Sentinel> } };
+    if (!nav.wakeLock) return;
+    let lock: Sentinel | null = null;
+    const acquire = () => {
+      if (document.visibilityState === 'visible') nav.wakeLock!.request('screen').then((l) => (lock = l)).catch(() => {});
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      document.removeEventListener('visibilitychange', acquire);
+      lock?.release().catch(() => {});
+    };
+  }, []);
+  return null;
+}
+
 type Panel = 'people' | 'chat' | 'attendance' | null;
+
+interface ChatPopup {
+  id: string;
+  name: string;
+  role: string;
+  body: string;
+}
 
 function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
   const api = useRoomApi();
   const [panel, setPanel] = useState<Panel>(null);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
-  const chat = useChat(panel === 'chat');
+  const [popups, setPopups] = useState<ChatPopup[]>([]);
+
+  // Messages from the host or a co-host pop up for everyone else while chat is closed.
+  const onIncoming = useCallback((m: ChatMessage) => {
+    if (panelRef.current === 'chat') return;
+    if (m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
+    setPopups((list) => [...list.filter((p) => p.id !== m.id).slice(-2), { id: m.id, name: m.from.name, role: m.from.role, body: m.body }]);
+    setTimeout(() => setPopups((list) => list.filter((p) => p.id !== m.id)), 7000);
+  }, []);
+
+  const chat = useChat(panel === 'chat', onIncoming);
   const { roster, reload } = useRoster(staff);
   const hands = useAttributeMap('hand');
   const handCount = Object.values(hands).filter(Boolean).length;
@@ -114,11 +221,11 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   }, []);
 
-  // The host opens with the people panel; tell people when their role changes.
+  // The host opens with the people panel on wide screens; tell people when their role changes.
   const prevRole = useRef(role);
   useEffect(() => {
-    if (role === 'HOST' && prevRole.current !== 'HOST') setPanel((p) => p ?? 'people');
-    if (prevRole.current === 'PARTICIPANT' && role === 'COHOST') notify('You are now a co-host. You can admit people from the People panel.');
+    if (role === 'HOST' && prevRole.current !== 'HOST' && window.matchMedia('(min-width: 768px)').matches) setPanel((p) => p ?? 'people');
+    if (prevRole.current === 'PARTICIPANT' && role === 'COHOST') notify('You are now a co-host. You can admit people from People.');
     if (prevRole.current === 'COHOST' && role === 'PARTICIPANT') {
       notify('You are no longer a co-host.');
       setPanel((p) => (p === 'attendance' ? null : p));
@@ -133,37 +240,60 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
     prevWaiting.current = waiting;
   }, [waiting, staff, panel, notify]);
 
+  useEffect(() => {
+    if (panel === 'chat') setPopups([]);
+  }, [panel]);
+
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
+  const peopleBadge = staff ? waiting + handCount : handCount;
 
   return (
     <>
       <Header title={title} shareCode={shareCode} notify={notify} />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1 p-2">
+          <div className="relative min-h-0 flex-1 p-1 sm:p-2">
             <Stage />
             <Reactions />
+            <ChatPopups popups={popups} onOpen={() => setPanel('chat')} onDismiss={(id) => setPopups((l) => l.filter((p) => p.id !== id))} />
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 px-3 py-2">
-            <ControlBar
-              // Icons only while a side panel takes space, so the bar stays on one line.
-              variation={panel ? 'minimal' : 'verbose'}
-              controls={{ chat: false, screenShare: canScreenShare, settings: false }}
-              style={{ border: 0, padding: 0 }}
-            />
+          <div
+            className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
+            style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+          >
+            <TrackToggle source={Track.Source.Microphone} showIcon className="nm-ctl" aria-label="Microphone">
+              <span className="nm-ctl-label">Mic</span>
+            </TrackToggle>
+            <TrackToggle source={Track.Source.Camera} showIcon className="nm-ctl" aria-label="Camera">
+              <span className="nm-ctl-label">Camera</span>
+            </TrackToggle>
+            {canScreenShare && (
+              <TrackToggle source={Track.Source.ScreenShare} showIcon className="nm-ctl" aria-label="Share screen" captureOptions={{ audio: true, selfBrowserSurface: 'exclude' }}>
+                <span className="nm-ctl-label">Share</span>
+              </TrackToggle>
+            )}
             <HandButton notify={notify} />
-            <ReactionPicker />
-            <BarButton active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
-              Chat
+            <div className="hidden sm:block">
+              <ReactionPicker />
+            </div>
+            <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
+              <ChatIcon />
             </BarButton>
-            <BarButton active={panel === 'people'} onClick={() => toggle('people')} badge={staff ? waiting + handCount : handCount}>
-              People
+            <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
+              <PeopleIcon />
             </BarButton>
             {staff && (
-              <BarButton active={panel === 'attendance'} onClick={() => toggle('attendance')}>
-                Attendance
-              </BarButton>
+              <div className="hidden sm:block">
+                <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
+                  <ClipboardIcon />
+                </BarButton>
+              </div>
             )}
+            <MoreMenu staff={staff} onAttendance={() => toggle('attendance')} />
+            <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
+              <LeaveIcon />
+              <span className="nm-ctl-label">Leave</span>
+            </DisconnectButton>
           </div>
         </div>
         {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
@@ -181,14 +311,38 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
             <ParticipantPeoplePanel onClose={() => setPanel(null)} />
           ))}
       </div>
-      <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className="rounded-lg bg-white px-4 py-2 text-sm text-ink shadow-lg">
+          <div key={t.id} className="rounded-lg bg-white px-4 py-2 text-center text-sm text-ink shadow-lg">
             {t.text}
           </div>
         ))}
       </div>
     </>
+  );
+}
+
+// ------------------------------------------------------------ chat popups
+
+function ChatPopups({ popups, onOpen, onDismiss }: { popups: ChatPopup[]; onOpen: () => void; onDismiss: (id: string) => void }) {
+  if (popups.length === 0) return null;
+  return (
+    <div className="absolute right-2 top-2 z-30 flex w-[min(20rem,calc(100%-1rem))] flex-col gap-2" aria-live="polite">
+      {popups.map((p) => (
+        <div key={p.id} className="nm-pop flex items-start gap-2 rounded-xl bg-white/95 p-3 text-sm text-ink shadow-xl ring-1 ring-black/5">
+          <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Message from ${p.name}. Open chat`}>
+            <span className="flex items-baseline gap-1.5">
+              <span className="truncate font-semibold">{p.name}</span>
+              <span className="shrink-0 text-[11px] font-medium text-brand-600">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ''}</span>
+            </span>
+            <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-slate-700">{p.body}</span>
+          </button>
+          <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-ink">
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -198,10 +352,13 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
   const role = useMyRole();
   const api = useRoomApi();
   const { chatEnabled, locked } = useRoomState();
+  const count = useParticipants().length;
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
 
   async function setting(changes: { locked?: boolean; chatEnabled?: boolean }, done: string) {
     setBusy(true);
+    setMenu(false);
     try {
       await api.call('/live/settings', { method: 'POST', body: JSON.stringify(changes) });
       notify(done);
@@ -213,6 +370,7 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
   }
 
   async function end() {
+    setMenu(false);
     if (!confirm('End the meeting for everyone?')) return;
     setBusy(true);
     try {
@@ -225,46 +383,77 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
   }
 
   async function copy() {
+    setMenu(false);
     if (!shareCode) return;
-    await navigator.clipboard.writeText(joinUrl(shareCode));
-    notify('Meeting link copied.');
+    try {
+      await navigator.clipboard.writeText(joinUrl(shareCode));
+      notify('Meeting link copied.');
+    } catch {
+      prompt('Copy the meeting link:', joinUrl(shareCode));
+    }
   }
+
+  const actions = role === 'HOST' && [
+    shareCode && { key: 'copy', label: 'Copy link', onClick: copy },
+    {
+      key: 'lock',
+      label: locked ? 'Unlock meeting' : 'Lock meeting',
+      onClick: () => setting({ locked: !locked }, locked ? 'Meeting unlocked: people can ask to join again.' : 'Meeting locked: no new people can ask to join.'),
+    },
+    {
+      key: 'chat',
+      label: chatEnabled ? 'Turn off chat' : 'Turn on chat',
+      onClick: () => setting({ chatEnabled: !chatEnabled }, chatEnabled ? 'Chat turned off for participants.' : 'Chat turned on.'),
+    },
+  ].filter(Boolean) as { key: string; label: string; onClick: () => void }[];
 
   const btn = 'rounded-lg border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50';
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-4 py-2.5 text-white">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold">NM</div>
-      <span className="min-w-0 flex-1 truncate font-medium">
-        {title}
-        {locked && <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-xs text-amber-300">Locked</span>}
-        {role === 'COHOST' && <span className="ml-2 rounded bg-brand-500/30 px-1.5 py-0.5 text-xs text-brand-100">Co-host</span>}
-      </span>
-      {role === 'HOST' && (
+    <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-white sm:px-4 sm:py-2.5">
+      <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold sm:flex">NM</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium sm:text-base">{title}</div>
+        <div className="flex items-center gap-1.5 text-[11px] text-white/60">
+          <span>{count} in meeting</span>
+          {locked && <span className="rounded bg-amber-500/20 px-1.5 text-amber-300">Locked</span>}
+          {role === 'COHOST' && <span className="rounded bg-brand-500/30 px-1.5 text-brand-100">Co-host</span>}
+          {role === 'HOST' && <span className="rounded bg-white/10 px-1.5">Host</span>}
+        </div>
+      </div>
+      {actions && (
         <>
-          {shareCode && (
-            <button onClick={copy} className={btn}>
-              Copy link
+          {/* Wide screens: buttons in the header. */}
+          <div className="hidden items-center gap-2 md:flex">
+            {actions.map((a) => (
+              <button key={a.key} onClick={a.onClick} disabled={busy} className={btn}>
+                {a.label}
+              </button>
+            ))}
+            <button onClick={end} disabled={busy} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
+              End for everyone
             </button>
-          )}
-          <button
-            onClick={() => setting({ locked: !locked }, locked ? 'Meeting unlocked: people can ask to join again.' : 'Meeting locked: no new people can ask to join.')}
-            disabled={busy}
-            aria-pressed={locked}
-            className={btn}
-          >
-            {locked ? 'Unlock' : 'Lock'}
-          </button>
-          <button
-            onClick={() => setting({ chatEnabled: !chatEnabled }, chatEnabled ? 'Chat turned off for participants.' : 'Chat turned on.')}
-            disabled={busy}
-            aria-pressed={!chatEnabled}
-            className={btn}
-          >
-            {chatEnabled ? 'Turn off chat' : 'Turn on chat'}
-          </button>
-          <button onClick={end} disabled={busy} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
-            End for everyone
-          </button>
+          </div>
+          {/* Phones: one menu. */}
+          <div className="relative md:hidden">
+            <button onClick={() => setMenu((o) => !o)} aria-expanded={menu} aria-label="Host controls" className="rounded-lg border border-white/20 px-3 py-1.5 text-sm">
+              Host ▾
+            </button>
+            {menu && (
+              <>
+                <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setMenu(false)} />
+                <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl" role="menu">
+                  {actions.map((a) => (
+                    <button key={a.key} role="menuitem" onClick={a.onClick} disabled={busy} className="block w-full px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-50">
+                      {a.label}
+                    </button>
+                  ))}
+                  <button role="menuitem" onClick={end} disabled={busy} className="block w-full border-t border-slate-100 px-4 py-3 text-left font-medium text-red-600 hover:bg-red-50">
+                    End for everyone
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -273,10 +462,18 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
 
 // ---------------------------------------------------------- bar controls
 
-function BarButton({ active, badge, onClick, children, ...rest }: { active?: boolean; badge?: number; onClick: () => void; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>) {
+function BarButton({
+  label,
+  active,
+  badge,
+  onClick,
+  children,
+  ...rest
+}: { label: string; active?: boolean; badge?: number; onClick: () => void; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>) {
   return (
-    <button {...rest} className="lk-button" aria-pressed={active} onClick={onClick} style={{ position: 'relative' }}>
+    <button {...rest} className="lk-button nm-ctl" aria-label={label} title={label} aria-pressed={active} onClick={onClick} style={{ position: 'relative' }}>
       {children}
+      <span className="nm-ctl-label">{label}</span>
       {!!badge && badge > 0 && (
         <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white">{badge}</span>
       )}
@@ -291,6 +488,7 @@ function HandButton({ notify }: { notify: (t: string) => void }) {
   const raised = !!attributes?.hand;
   const [busy, setBusy] = useState(false);
   async function toggle() {
+    if (busy) return;
     setBusy(true);
     try {
       await api.call('/live/hand', { method: 'POST', body: JSON.stringify({ raised: !raised }) });
@@ -301,9 +499,102 @@ function HandButton({ notify }: { notify: (t: string) => void }) {
     }
   }
   return (
-    <BarButton active={raised} onClick={toggle} aria-disabled={busy}>
-      ✋ {raised ? 'Lower hand' : 'Raise hand'}
+    <BarButton label={raised ? 'Lower hand' : 'Raise hand'} active={raised} onClick={toggle} aria-disabled={busy}>
+      <span className="text-lg leading-none">✋</span>
     </BarButton>
+  );
+}
+
+/** Phones: reactions, attendance and switching camera live here. */
+function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () => void }) {
+  const [open, setOpen] = useState(false);
+  const react = useReact();
+  const { localParticipant, isCameraEnabled } = useLocalParticipant();
+  const [cams, setCams] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((d) => setCams(d.filter((x) => x.kind === 'videoinput').length))
+      .catch(() => {});
+  }, [open]);
+
+  async function flip() {
+    setOpen(false);
+    const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+    const track = pub?.track as LocalVideoTrack | undefined;
+    if (!track) return;
+    const current = facingModeFromLocalTrack(track).facingMode;
+    await track.restartTrack({ facingMode: current === 'environment' ? 'user' : 'environment' }).catch(() => {});
+  }
+
+  return (
+    <div className="relative sm:hidden">
+      <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="text-lg leading-none">⋯</span>
+      </BarButton>
+      {open && (
+        <>
+          <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
+          <div className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl bg-white text-sm text-ink shadow-2xl" role="menu">
+            <div className="flex justify-between border-b border-slate-100 px-3 py-2">
+              {REACTIONS.map((e) => (
+                <button
+                  key={e}
+                  role="menuitem"
+                  aria-label={`React ${e}`}
+                  onClick={() => {
+                    void react(e);
+                    setOpen(false);
+                  }}
+                  className="rounded-full p-1 text-2xl active:scale-125"
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+            {isCameraEnabled && cams > 1 && (
+              <button role="menuitem" onClick={flip} className="block w-full px-4 py-3 text-left hover:bg-slate-50">
+                🔄 Switch camera
+              </button>
+            )}
+            {staff && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onAttendance();
+                }}
+                className="block w-full px-4 py-3 text-left hover:bg-slate-50"
+              >
+                📋 Attendance
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function PeopleIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+      <circle cx="6" cy="5" r="2.6" />
+      <path d="M1 13.5c0-2.6 2.2-4.3 5-4.3s5 1.7 5 4.3V14H1z" />
+      <circle cx="11.6" cy="5.6" r="2" opacity=".7" />
+      <path d="M12 9.3c1.9.2 3 1.6 3 3.6V14h-2.6v-.5c0-1.6-.5-3-1.6-3.9.4-.2.8-.3 1.2-.3z" opacity=".7" />
+    </svg>
+  );
+}
+
+function ClipboardIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+      <rect x="3" y="2.5" width="10" height="12" rx="1.5" />
+      <path d="M6 2.5h4v2H6zM5.5 8l1.5 1.5L10.5 6M5.5 11.5h5" />
+    </svg>
   );
 }
 
@@ -320,24 +611,31 @@ interface FloatingReaction {
 
 const reactionBus = new EventTarget();
 
-function ReactionPicker() {
+function useReact() {
   const { send } = useDataChannel('reaction');
   const { localParticipant } = useLocalParticipant();
-  const [open, setOpen] = useState(false);
   const last = useRef(0);
-  async function react(emoji: string) {
-    if (Date.now() - last.current < 600) return; // gentle rate limit
-    last.current = Date.now();
-    reactionBus.dispatchEvent(new CustomEvent('reaction', { detail: { emoji, name: localParticipant.name || 'You' } }));
-    await send(new TextEncoder().encode(JSON.stringify({ emoji })), { reliable: false, topic: 'reaction' });
-  }
+  return useCallback(
+    async (emoji: string) => {
+      if (Date.now() - last.current < 600) return; // gentle rate limit
+      last.current = Date.now();
+      reactionBus.dispatchEvent(new CustomEvent('reaction', { detail: { emoji, name: localParticipant.name || 'You' } }));
+      await send(new TextEncoder().encode(JSON.stringify({ emoji })), { reliable: false, topic: 'reaction' });
+    },
+    [send, localParticipant],
+  );
+}
+
+function ReactionPicker() {
+  const react = useReact();
+  const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <BarButton active={open} onClick={() => setOpen((o) => !o)}>
-        😊 React
+      <BarButton label="React" active={open} onClick={() => setOpen((o) => !o)}>
+        <span className="text-lg leading-none">😊</span>
       </BarButton>
       {open && (
-        <div className="absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 gap-1 rounded-full bg-neutral-800 p-1.5 shadow-lg" role="menu">
+        <div className="absolute bottom-full left-1/2 z-50 mb-2 flex -translate-x-1/2 gap-1 rounded-full bg-neutral-800 p-1.5 shadow-lg" role="menu">
           {REACTIONS.map((e) => (
             <button key={e} role="menuitem" aria-label={`React ${e}`} onClick={() => react(e)} className="rounded-full px-1.5 text-2xl transition hover:scale-125">
               {e}
@@ -414,7 +712,7 @@ function Stage() {
     );
   }
   return (
-    <GridLayout tracks={tracks}>
+    <GridLayout tracks={tracks} style={{ height: '100%' }}>
       <Tile />
     </GridLayout>
   );

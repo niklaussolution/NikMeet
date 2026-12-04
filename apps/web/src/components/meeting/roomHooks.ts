@@ -80,22 +80,37 @@ export interface ChatMessage {
  * Chat history + live messages. Messages arrive only from the server (a data
  * packet without a sending participant), so nobody can fake one from a client.
  */
-export function useChat(isOpen: boolean) {
+export function useChat(isOpen: boolean, onIncoming?: (m: ChatMessage) => void) {
   const api = useRoomApi();
+  const { localParticipant } = useLocalParticipant();
+  const myAttendeeId = useParticipantAttribute('attendeeId', { participant: localParticipant });
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [unread, setUnread] = useState(0);
   const openRef = useRef(isOpen);
   openRef.current = isOpen;
+  const seen = useRef(new Set<string>());
+  const meRef = useRef(myAttendeeId);
+  meRef.current = myAttendeeId;
+  const incomingRef = useRef(onIncoming);
+  incomingRef.current = onIncoming;
 
-  const add = useCallback((m: ChatMessage, countUnread: boolean) => {
+  const add = useCallback((m: ChatMessage, live: boolean) => {
     setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
-    if (countUnread && !openRef.current) setUnread((n) => n + 1);
+    // The server sends every message to everyone, the sender included: count each once, never our own.
+    if (seen.current.has(m.id)) return;
+    seen.current.add(m.id);
+    if (!live || m.from.attendeeId === meRef.current) return;
+    if (!openRef.current) setUnread((n) => n + 1);
+    incomingRef.current?.(m);
   }, []);
 
   useEffect(() => {
     api
       .call<ChatMessage[]>('/live/chat')
-      .then((history) => setMessages((list) => mergeById(history, list)))
+      .then((history) => {
+        history.forEach((m) => seen.current.add(m.id));
+        setMessages((list) => mergeById(history, list));
+      })
       .catch(() => {});
   }, [api]);
 

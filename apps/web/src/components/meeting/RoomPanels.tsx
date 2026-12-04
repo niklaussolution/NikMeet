@@ -11,12 +11,16 @@ const MAX_COHOSTS = 2;
 
 export function PanelShell({ title, onClose, extra, children }: { title: string; onClose: () => void; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white text-sm text-ink">
+    <aside
+      aria-label={title}
+      // Phones: covers the call (back with ✕). Wider screens: a column beside the video.
+      className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-white text-sm text-ink md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-slate-200"
+    >
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="flex items-center gap-3">
           {extra}
-          <button onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="rounded-md p-1 text-slate-500 hover:bg-slate-100">
+          <button onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="rounded-md p-2 text-slate-500 hover:bg-slate-100 md:p-1">
             ✕
           </button>
         </div>
@@ -72,7 +76,7 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
           </div>
         ))}
       </div>
-      <form onSubmit={submit} className="border-t border-slate-200 p-3">
+      <form onSubmit={submit} className="border-t border-slate-200 p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         {!chatEnabled && (
           <p className="mb-2 text-xs text-slate-500">{canSend ? 'Chat is off for participants. You can still send messages.' : 'The host has turned off chat.'}</p>
         )}
@@ -92,7 +96,7 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
             rows={1}
             placeholder={canSend ? 'Message everyone' : 'Chat is off'}
             aria-label="Message"
-            className="min-h-9 flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-brand-500 disabled:bg-slate-50"
+            className="min-h-10 flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-brand-500 disabled:bg-slate-50 md:min-h-9 md:text-sm"
           />
           <button type="submit" disabled={!canSend || sending || !text.trim()} className="rounded-lg bg-brand-600 px-3 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
             Send

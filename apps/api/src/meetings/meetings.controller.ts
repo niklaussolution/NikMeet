@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
 import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
@@ -34,6 +34,11 @@ export class MeetingsController {
   @HttpCode(200)
   cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.cancelMeeting(id, user);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
+    return this.meetings.deleteMeeting(id, user);
   }
 
   @Post(':id/regenerate-link')
@@ -72,6 +77,11 @@ export class SeriesController {
   @HttpCode(200)
   stop(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.stopSeries(id, user);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
+    return this.meetings.deleteSeries(id, user);
   }
 
   @Post(':id/regenerate-link')

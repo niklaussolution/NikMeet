@@ -1,9 +1,17 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Niklaus Meet',
   description: 'Video meetings and classes for Niklaus Solution',
+};
+
+// viewportFit cover: lets the meeting bar sit above the phone's home indicator (safe-area insets).
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#16233a',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
