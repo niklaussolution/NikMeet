@@ -16,7 +16,7 @@ named `nikmeet`, behind the Nginx that is already there.
 | postgres | 127.0.0.1:15432 | no |
 | redis | 127.0.0.1:16379 | no |
 | livekit signal | 17880 | via Nginx only (blocked by ufw) |
-| livekit media | **17881/tcp, 17882/udp** | yes: the only new ufw rules |
+| livekit media | **17881/tcp, 17882/udp, 3478/udp (TURN)** | yes: the only new ufw rules |
 
 **House rule:** the server may run other services and Nginx sites. Only ever
 start, stop or remove `nikmeet-*` containers. Never run `docker system prune`,
@@ -86,11 +86,12 @@ curl -sI http://127.0.0.1:3100 | head -1     # HTTP/1.1 200
 curl -s http://127.0.0.1:17880               # OK
 ```
 
-## 4. Open the two media ports
+## 4. Open the media ports
 
 ```bash
 sudo ufw allow 17881/tcp comment 'nikmeet livekit tcp'
 sudo ufw allow 17882/udp comment 'nikmeet livekit udp'
+sudo ufw allow 3478/udp comment 'nikmeet turn udp'
 ```
 
 If the server also has a firewall in the Hetzner panel, allow the same two

@@ -5,14 +5,15 @@
 #
 # Server rules: this server already runs other services. Nothing here may take
 # a port they use, and nothing may be reachable from outside except through
-# Nginx and LiveKit's two media ports.
+# Nginx and LiveKit's media ports.
 #   - postgres/redis/web publish on 127.0.0.1 only (Docker bypasses ufw, so a
 #     0.0.0.0 publish would be open to the internet).
-#   - api/livekit use host networking, so ufw applies to them; only 17881/tcp
-#     and 17882/udp are opened in ufw.
+#   - api/livekit use host networking, so ufw applies to them; only 17881/tcp,
+#     17882/udp and 3478/udp (TURN relay) are opened in ufw.
 #
 # Ports: web 3100, api 4100, postgres 15432, redis 16379,
-#        livekit 17880 (signal, behind Nginx), 17881/tcp + 17882/udp (media).
+#        livekit 17880 (signal, behind Nginx), 17881/tcp + 17882/udp (media),
+#        3478/udp (TURN relay; relay ports 18000-18200 stay local).
 name: nikmeet
 
 x-logging: &logging
@@ -60,6 +61,16 @@ services:
           udp_port: 17882
           node_ip: ${PUBLIC_IP:?set PUBLIC_IP in deploy/.env}
           use_external_ip: false
+        # Built-in TURN relay. Phones on carrier networks (CGNAT) often cannot
+        # keep a direct UDP path to 17882 and fall back to TCP, which makes
+        # video stutter; through the relay they still get UDP.
+        # Relay ports stay on localhost (relay -> this same server).
+        turn:
+          enabled: true
+          domain: ${MEDIA_HOST:?set MEDIA_HOST in deploy/.env}
+          udp_port: 3478
+          relay_range_start: 18000
+          relay_range_end: 18200
         redis:
           address: 127.0.0.1:16379
         keys:
