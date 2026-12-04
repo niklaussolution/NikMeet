@@ -1,71 +1,98 @@
-'use client';
+"use client";
 
-import '@livekit/components-styles';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import "@livekit/components-styles";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CarouselLayout,
   ChatIcon,
   ConnectionStateToast,
   DisconnectButton,
-  FocusLayout,
-  FocusLayoutContainer,
-  GridLayout,
   LayoutContextProvider,
   LeaveIcon,
   LiveKitRoom,
-  ParticipantTile,
   RoomAudioRenderer,
   StartAudio,
   TrackToggle,
-  isTrackReference,
   useDataChannel,
   useLocalParticipant,
-  useMaybeTrackRefContext,
   useParticipantAttributes,
   useParticipants,
   useRoomContext,
-  useTracks,
-} from '@livekit/components-react';
-import { DisconnectReason, RoomEvent, Track, facingModeFromLocalTrack, type LocalVideoTrack, type RoomOptions } from 'livekit-client';
-import type { DeviceChoices, MediaGrant } from '@/lib/live';
-import { ROLE_LABEL } from '@/lib/live';
-import { joinUrl } from '@/lib/meetings';
-import { AttendanceSheet } from '@/components/AttendanceSheet';
-import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
-import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
-import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
+} from "@livekit/components-react";
+import {
+  DisconnectReason,
+  RoomEvent,
+  Track,
+  facingModeFromLocalTrack,
+  type LocalVideoTrack,
+  type RoomOptions,
+} from "livekit-client";
+import type { DeviceChoices, MediaGrant } from "@/lib/live";
+import { ROLE_LABEL } from "@/lib/live";
+import { joinUrl } from "@/lib/meetings";
+import { AttendanceSheet } from "@/components/AttendanceSheet";
+import {
+  ChatPanel,
+  PanelShell,
+  ParticipantPeoplePanel,
+  StaffPeoplePanel,
+} from "./RoomPanels";
+import {
+  RoomApi,
+  RoomApiContext,
+  useAttributeMap,
+  useChat,
+  useMyRole,
+  useRoomApi,
+  useRoomState,
+  useRoster,
+  type ChatMessage,
+} from "./roomHooks";
+import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from "./useLocalMedia";
+import {
+  FullscreenButton,
+  MiniWindowButton,
+  PinProvider,
+  PipProvider,
+  Stage,
+} from "./Stage";
 
-export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
+export type LeaveReason = "left" | "ended" | "removed" | "duplicate" | "lost";
 
 function toLeaveReason(r?: DisconnectReason): LeaveReason {
   switch (r) {
     case DisconnectReason.ROOM_DELETED:
     case DisconnectReason.ROOM_CLOSED:
-      return 'ended';
+      return "ended";
     case DisconnectReason.PARTICIPANT_REMOVED:
-      return 'removed';
+      return "removed";
     case DisconnectReason.DUPLICATE_IDENTITY:
-      return 'duplicate';
+      return "duplicate";
     case DisconnectReason.CLIENT_INITIATED:
-      return 'left';
+      return "left";
     default:
-      return 'lost';
+      return "lost";
   }
 }
 
 // Phones on mobile data: send several qualities and only receive what fits on screen.
 const ROOM_OPTIONS: RoomOptions = {
-  adaptiveStream: true,
+  // Keep receiving video when the page is in the background: the mini window shows it.
+  adaptiveStream: { pauseVideoInBackground: false },
   dynacast: true,
   // Phones cap their upload so a weak mobile connection is not flooded.
-  publishDefaults: IS_PHONE ? { simulcast: true, videoEncoding: { maxBitrate: 900_000, maxFramerate: 24 } } : { simulcast: true },
+  publishDefaults: IS_PHONE
+    ? {
+        simulcast: true,
+        videoEncoding: { maxBitrate: 900_000, maxFramerate: 24 },
+      }
+    : { simulcast: true },
   audioCaptureDefaults: AUDIO,
   videoCaptureDefaults: VIDEO,
 };
 
 /** Screen sharing works in desktop browsers only. */
 function screenShareSupported() {
-  if (typeof navigator === 'undefined') return false;
+  if (typeof navigator === "undefined") return false;
   return !!navigator.mediaDevices?.getDisplayMedia && !IS_PHONE;
 }
 
@@ -96,7 +123,10 @@ export function MeetingRoom({
   const apiRef = useRef(api);
   apiRef.current = api;
   const stableApi = useMemo<RoomApi>(
-    () => ({ meetingId: api.meetingId, call: (path, init) => apiRef.current.call(path, init) }),
+    () => ({
+      meetingId: api.meetingId,
+      call: (path, init) => apiRef.current.call(path, init),
+    }),
     [api.meetingId],
   );
   // Read once: LiveKit turns the devices on at connect; later toggles happen in the room.
@@ -114,28 +144,32 @@ export function MeetingRoom({
         onDisconnected={(r) => onLeave(toLeaveReason(r))}
         data-lk-theme="default"
         // Inline: LiveKit's unlayered CSS (height: 100%) would override Tailwind utilities.
-        style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}
+        style={{ height: "100dvh", display: "flex", flexDirection: "column" }}
       >
         <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} />
+          <RoomLayout
+            title={title}
+            shareCode={shareCode}
+            canScreenShare={canScreenShare && screenShareSupported()}
+          />
         </LayoutContextProvider>
         <RoomAudioRenderer />
         {/* Phones may block sound until the person taps once. */}
         <StartAudio
           label="Tap to turn on sound"
           style={{
-            position: 'fixed',
-            left: '50%',
-            top: '40%',
-            transform: 'translateX(-50%)',
+            position: "fixed",
+            left: "50%",
+            top: "40%",
+            transform: "translateX(-50%)",
             zIndex: 60,
-            background: 'var(--color-brand-600, #2563eb)',
-            color: 'white',
-            padding: '0.85rem 1.4rem',
-            borderRadius: '9999px',
+            background: "var(--color-brand-600, #2563eb)",
+            color: "white",
+            padding: "0.85rem 1.4rem",
+            borderRadius: "9999px",
             fontWeight: 600,
-            boxShadow: '0 10px 25px rgba(0,0,0,.35)',
+            boxShadow: "0 10px 25px rgba(0,0,0,.35)",
           }}
         />
         <ConnectionStateToast />
@@ -154,17 +188,25 @@ function DeviceErrors({ notify }: { notify: (t: string) => void }) {
   useEffect(() => {
     const retried = new Set<string>();
     const onError = (e: Error, kind?: MediaDeviceKind) => {
-      const isAudio = kind ? kind === 'audioinput' : /audio|microphone/i.test(e.message);
-      const key = isAudio ? 'audio' : 'video';
-      if ((e.name === 'NotReadableError' || e.name === 'AbortError') && !retried.has(key)) {
+      const isAudio = kind
+        ? kind === "audioinput"
+        : /audio|microphone/i.test(e.message);
+      const key = isAudio ? "audio" : "video";
+      if (
+        (e.name === "NotReadableError" || e.name === "AbortError") &&
+        !retried.has(key)
+      ) {
         retried.add(key);
         setTimeout(() => {
           const lp = room.localParticipant;
-          (isAudio ? lp.setMicrophoneEnabled(true) : lp.setCameraEnabled(true)).catch(() => {});
+          (isAudio
+            ? lp.setMicrophoneEnabled(true)
+            : lp.setCameraEnabled(true)
+          ).catch(() => {});
         }, 800);
         return;
       }
-      notify(deviceErrorText(e, isAudio ? 'audio' : 'video'));
+      notify(deviceErrorText(e, isAudio ? "audio" : "video"));
     };
     room.on(RoomEvent.MediaDevicesError, onError);
     return () => {
@@ -184,13 +226,26 @@ function UnlockAudio() {
     const unlock = () => {
       if (!room.canPlaybackAudio) room.startAudio().catch(() => {});
     };
-    document.addEventListener('pointerdown', unlock, true);
-    document.addEventListener('keydown', unlock, true);
+    document.addEventListener("pointerdown", unlock, true);
+    document.addEventListener("keydown", unlock, true);
     return () => {
-      document.removeEventListener('pointerdown', unlock, true);
-      document.removeEventListener('keydown', unlock, true);
+      document.removeEventListener("pointerdown", unlock, true);
+      document.removeEventListener("keydown", unlock, true);
     };
   }, [room]);
+  return null;
+}
+
+/** Asks before the tab is closed or the site is left by accident (Leave ends the meeting properly). */
+function LeaveWarning() {
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   return null;
 }
 
@@ -198,23 +253,29 @@ function UnlockAudio() {
 function KeepScreenAwake() {
   useEffect(() => {
     type Sentinel = { release: () => Promise<void> };
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Sentinel> } };
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (t: "screen") => Promise<Sentinel> };
+    };
     if (!nav.wakeLock) return;
     let lock: Sentinel | null = null;
     const acquire = () => {
-      if (document.visibilityState === 'visible') nav.wakeLock!.request('screen').then((l) => (lock = l)).catch(() => {});
+      if (document.visibilityState === "visible")
+        nav
+          .wakeLock!.request("screen")
+          .then((l) => (lock = l))
+          .catch(() => {});
     };
     acquire();
-    document.addEventListener('visibilitychange', acquire);
+    document.addEventListener("visibilitychange", acquire);
     return () => {
-      document.removeEventListener('visibilitychange', acquire);
+      document.removeEventListener("visibilitychange", acquire);
       lock?.release().catch(() => {});
     };
   }, []);
   return null;
 }
 
-type Panel = 'people' | 'chat' | 'attendance' | null;
+type Panel = "people" | "chat" | "attendance" | null;
 
 interface ChatPopup {
   id: string;
@@ -223,9 +284,17 @@ interface ChatPopup {
   body: string;
 }
 
-function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
+function RoomLayout({
+  title,
+  shareCode,
+  canScreenShare,
+}: {
+  title: string;
+  shareCode?: string;
+  canScreenShare: boolean;
+}) {
   const role = useMyRole();
-  const staff = role === 'HOST' || role === 'COHOST';
+  const staff = role === "HOST" || role === "COHOST";
   const api = useRoomApi();
   const [panel, setPanel] = useState<Panel>(null);
   const panelRef = useRef(panel);
@@ -241,10 +310,13 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
 
   // Messages from the host or a co-host pop up for everyone else while chat is closed.
   const onIncoming = useCallback((m: ChatMessage) => {
-    if (panelRef.current === 'chat') return;
-    if (m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
+    if (panelRef.current === "chat") return;
+    if (m.from.role !== "HOST" && m.from.role !== "COHOST") return;
     // Only the newest message is shown; an older one stays only while someone is replying to it.
-    setPopups((list) => [...list.filter((p) => p.id !== m.id && p.id === replyingRef.current), { id: m.id, name: m.from.name, role: m.from.role, body: m.body }]);
+    setPopups((list) => [
+      ...list.filter((p) => p.id !== m.id && p.id === replyingRef.current),
+      { id: m.id, name: m.from.name, role: m.from.role, body: m.body },
+    ]);
     const hide = () => {
       if (replyingRef.current === m.id) return void setTimeout(hide, 2000);
       setPopups((list) => list.filter((p) => p.id !== m.id));
@@ -252,26 +324,36 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
     setTimeout(hide, 8000);
   }, []);
 
-  const chat = useChat(panel === 'chat', onIncoming);
+  const chat = useChat(panel === "chat", onIncoming);
   const { roster, reload } = useRoster(staff);
-  const hands = useAttributeMap('hand');
+  const hands = useAttributeMap("hand");
   const handCount = Object.values(hands).filter(Boolean).length;
-  const waiting = roster?.attendees.filter((a) => a.admission === 'WAITING').length ?? 0;
+  const waiting =
+    roster?.attendees.filter((a) => a.admission === "WAITING").length ?? 0;
 
   const notify = useCallback((text: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), text.length > 80 ? 9000 : 4000);
+    setTimeout(
+      () => setToasts((t) => t.filter((x) => x.id !== id)),
+      text.length > 80 ? 9000 : 4000,
+    );
   }, []);
 
   // The host opens with the people panel on wide screens; tell people when their role changes.
   const prevRole = useRef(role);
   useEffect(() => {
-    if (role === 'HOST' && prevRole.current !== 'HOST' && window.matchMedia('(min-width: 768px)').matches) setPanel((p) => p ?? 'people');
-    if (prevRole.current === 'PARTICIPANT' && role === 'COHOST') notify('You are now a co-host. You can admit people from People.');
-    if (prevRole.current === 'COHOST' && role === 'PARTICIPANT') {
-      notify('You are no longer a co-host.');
-      setPanel((p) => (p === 'attendance' ? null : p));
+    if (
+      role === "HOST" &&
+      prevRole.current !== "HOST" &&
+      window.matchMedia("(min-width: 768px)").matches
+    )
+      setPanel((p) => p ?? "people");
+    if (prevRole.current === "PARTICIPANT" && role === "COHOST")
+      notify("You are now a co-host. You can admit people from People.");
+    if (prevRole.current === "COHOST" && role === "PARTICIPANT") {
+      notify("You are no longer a co-host.");
+      setPanel((p) => (p === "attendance" ? null : p));
     }
     prevRole.current = role;
   }, [role, notify]);
@@ -279,97 +361,174 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
   // Let staff know someone is waiting even when the panel is closed.
   const prevWaiting = useRef(0);
   useEffect(() => {
-    if (staff && waiting > prevWaiting.current && panel !== 'people') notify(waiting === 1 ? 'Someone is waiting to join.' : `${waiting} people are waiting to join.`);
+    if (staff && waiting > prevWaiting.current && panel !== "people")
+      notify(
+        waiting === 1
+          ? "Someone is waiting to join."
+          : `${waiting} people are waiting to join.`,
+      );
     prevWaiting.current = waiting;
   }, [waiting, staff, panel, notify]);
 
   useEffect(() => {
-    if (panel === 'chat') setPopups([]);
+    if (panel === "chat") setPopups([]);
   }, [panel]);
 
-  const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
+  const toggle = (p: Exclude<Panel, null>) =>
+    setPanel((cur) => (cur === p ? null : p));
   const peopleBadge = staff ? waiting + handCount : handCount;
 
   return (
-    <>
-      <DeviceErrors notify={notify} />
-      <UnlockAudio />
-      <Header title={title} shareCode={shareCode} notify={notify} />
-      <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1 p-1 sm:p-2">
-            <Stage />
-            <Reactions />
-            <ChatPopups
-              popups={popups}
-              send={chat.send}
-              onOpen={() => setPanel('chat')}
-              onDismiss={dismissPopup}
-              onReplying={(id) => (replyingRef.current = id)}
-            />
-          </div>
-          <div
-            className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
-            style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-          >
-            <TrackToggle source={Track.Source.Microphone} showIcon className="nm-ctl" aria-label="Microphone" onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}>
-              <span className="nm-ctl-label">Mic</span>
-            </TrackToggle>
-            <TrackToggle source={Track.Source.Camera} showIcon className="nm-ctl" aria-label="Camera" onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}>
-              <span className="nm-ctl-label">Camera</span>
-            </TrackToggle>
-            {canScreenShare && (
-              <TrackToggle source={Track.Source.ScreenShare} showIcon className="nm-ctl" aria-label="Share screen" captureOptions={{ audio: true, selfBrowserSurface: 'exclude' }} onDeviceError={(e) => notify(e.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : `Could not share the screen (${e.message}).`)}>
-                <span className="nm-ctl-label">Share</span>
+    <PinProvider notify={notify}>
+      <PipProvider notify={notify}>
+        <DeviceErrors notify={notify} />
+        <UnlockAudio />
+        <LeaveWarning />
+        <Header title={title} shareCode={shareCode} notify={notify} />
+        <div className="relative flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="relative min-h-0 flex-1 p-1 sm:p-2">
+              <Stage />
+              <Reactions />
+              <ChatPopups
+                popups={popups}
+                send={chat.send}
+                onOpen={() => setPanel("chat")}
+                onDismiss={dismissPopup}
+                onReplying={(id) => (replyingRef.current = id)}
+              />
+            </div>
+            <div
+              className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
+              style={{
+                paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+              }}
+            >
+              <TrackToggle
+                source={Track.Source.Microphone}
+                showIcon
+                className="nm-ctl"
+                aria-label="Microphone"
+                onDeviceError={(e) => notify(deviceErrorText(e, "audio"))}
+              >
+                <span className="nm-ctl-label">Mic</span>
               </TrackToggle>
-            )}
-            <HandButton notify={notify} />
-            <div className="hidden sm:block">
-              <ReactionPicker />
-            </div>
-            <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
-              <ChatIcon />
-            </BarButton>
-            <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
-              <PeopleIcon />
-            </BarButton>
-            {staff && (
+              <TrackToggle
+                source={Track.Source.Camera}
+                showIcon
+                className="nm-ctl"
+                aria-label="Camera"
+                onDeviceError={(e) => notify(deviceErrorText(e, "video"))}
+              >
+                <span className="nm-ctl-label">Camera</span>
+              </TrackToggle>
+              {canScreenShare && (
+                <TrackToggle
+                  source={Track.Source.ScreenShare}
+                  showIcon
+                  className="nm-ctl"
+                  aria-label="Share screen"
+                  captureOptions={{
+                    audio: true,
+                    selfBrowserSurface: "exclude",
+                  }}
+                  onDeviceError={(e) =>
+                    notify(
+                      e.name === "NotAllowedError"
+                        ? "Screen sharing was cancelled or blocked."
+                        : `Could not share the screen (${e.message}).`,
+                    )
+                  }
+                >
+                  <span className="nm-ctl-label">Share</span>
+                </TrackToggle>
+              )}
+              <HandButton notify={notify} />
               <div className="hidden sm:block">
-                <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
-                  <ClipboardIcon />
-                </BarButton>
+                <ReactionPicker />
               </div>
-            )}
-            <MoreMenu staff={staff} onAttendance={() => toggle('attendance')} />
-            <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
-              <LeaveIcon />
-              <span className="nm-ctl-label">Leave</span>
-            </DisconnectButton>
-          </div>
-        </div>
-        {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
-        {panel === 'attendance' && staff && (
-          <PanelShell title="Attendance" onClose={() => setPanel(null)}>
-            <div className="flex-1 overflow-y-auto px-4 py-3">
-              <AttendanceSheet call={api.call} pollMs={5000} compact />
+              <BarButton
+                label="Chat"
+                active={panel === "chat"}
+                onClick={() => toggle("chat")}
+                badge={chat.unread}
+              >
+                <ChatIcon />
+              </BarButton>
+              <BarButton
+                label="People"
+                active={panel === "people"}
+                onClick={() => toggle("people")}
+                badge={peopleBadge}
+              >
+                <PeopleIcon />
+              </BarButton>
+              {staff && (
+                <div className="hidden sm:block">
+                  <BarButton
+                    label="Attendance"
+                    active={panel === "attendance"}
+                    onClick={() => toggle("attendance")}
+                  >
+                    <ClipboardIcon />
+                  </BarButton>
+                </div>
+              )}
+              <MoreMenu
+                staff={staff}
+                onAttendance={() => toggle("attendance")}
+              />
+              <DisconnectButton
+                className="nm-ctl nm-leave"
+                aria-label="Leave meeting"
+              >
+                <LeaveIcon />
+                <span className="nm-ctl-label">Leave</span>
+              </DisconnectButton>
             </div>
-          </PanelShell>
-        )}
-        {panel === 'people' &&
-          (staff ? (
-            <StaffPeoplePanel roster={roster} reload={reload} onClose={() => setPanel(null)} notify={notify} />
-          ) : (
-            <ParticipantPeoplePanel onClose={() => setPanel(null)} />
-          ))}
-      </div>
-      <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className="rounded-lg bg-white px-4 py-2 text-center text-sm text-ink shadow-lg">
-            {t.text}
           </div>
-        ))}
-      </div>
-    </>
+          {panel === "chat" && (
+            <ChatPanel
+              messages={chat.messages}
+              send={chat.send}
+              onClose={() => setPanel(null)}
+            />
+          )}
+          {panel === "attendance" && staff && (
+            <PanelShell title="Attendance" onClose={() => setPanel(null)}>
+              <div className="flex-1 overflow-y-auto px-4 py-3">
+                <AttendanceSheet call={api.call} pollMs={5000} compact />
+              </div>
+            </PanelShell>
+          )}
+          {panel === "people" &&
+            (staff ? (
+              <StaffPeoplePanel
+                roster={roster}
+                reload={reload}
+                onClose={() => setPanel(null)}
+                notify={notify}
+              />
+            ) : (
+              <ParticipantPeoplePanel onClose={() => setPanel(null)} />
+            ))}
+        </div>
+        <div
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col items-center gap-2"
+          role="status"
+          aria-live="polite"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className="rounded-lg bg-white px-4 py-2 text-center text-sm text-ink shadow-lg"
+            >
+              {t.text}
+            </div>
+          ))}
+        </div>
+      </PipProvider>
+    </PinProvider>
   );
 }
 
@@ -394,15 +553,15 @@ function ChatPopups({
 }) {
   const { chatEnabled } = useRoomState();
   const role = useMyRole();
-  const canSend = chatEnabled || role !== 'PARTICIPANT';
+  const canSend = chatEnabled || role !== "PARTICIPANT";
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const startReply = (id: string) => {
     setReplyTo(id);
-    setText('');
+    setText("");
     setError(null);
     onReplying(id);
   };
@@ -430,7 +589,7 @@ function ChatPopups({
       stopReply();
       onDismiss(p.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send.');
+      setError(err instanceof Error ? err.message : "Could not send.");
     } finally {
       setSending(false);
     }
@@ -438,18 +597,36 @@ function ChatPopups({
 
   if (popups.length === 0) return null;
   return (
-    <div className="absolute bottom-2 left-2 z-30 flex w-[min(24rem,calc(100%-1rem))] flex-col gap-2" aria-live="polite">
+    <div
+      className="absolute bottom-2 left-2 z-30 flex w-[min(24rem,calc(100%-1rem))] flex-col gap-2"
+      aria-live="polite"
+    >
       {popups.map((p) => (
-        <div key={p.id} className="nm-pop rounded-xl bg-black/45 p-3 text-sm text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md">
+        <div
+          key={p.id}
+          className="nm-pop rounded-xl bg-black/45 p-3 text-sm text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md"
+        >
           <div className="flex items-start gap-2">
-            <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Message from ${p.name}. Open chat`}>
+            <button
+              className="min-w-0 flex-1 text-left"
+              onClick={onOpen}
+              aria-label={`Message from ${p.name}. Open chat`}
+            >
               <span className="flex items-baseline gap-1.5">
                 <span className="truncate font-semibold">{p.name}</span>
-                <span className="shrink-0 text-[11px] font-medium text-white/70">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ''}</span>
+                <span className="shrink-0 text-[11px] font-medium text-white/70">
+                  {ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ""}
+                </span>
               </span>
-              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">{p.body}</span>
+              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">
+                {p.body}
+              </span>
             </button>
-            <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-white/60 hover:bg-white/10 hover:text-white">
+            <button
+              onClick={() => onDismiss(p.id)}
+              aria-label="Dismiss"
+              className="-m-1 rounded p-1 text-white/60 hover:bg-white/10 hover:text-white"
+            >
               ✕
             </button>
           </div>
@@ -460,22 +637,31 @@ function ChatPopups({
                   autoFocus
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Escape' && stopReply()}
+                  onKeyDown={(e) => e.key === "Escape" && stopReply()}
                   maxLength={1000}
                   placeholder={`Reply to ${p.name}`}
                   aria-label={`Reply to ${p.name}`}
                   className="min-w-0 flex-1 rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none sm:text-sm"
                 />
-                <button type="submit" disabled={sending || !text.trim()} className="rounded-lg bg-white/90 px-3 py-2 text-sm font-semibold text-ink disabled:opacity-50">
-                  {sending ? '…' : 'Send'}
+                <button
+                  type="submit"
+                  disabled={sending || !text.trim()}
+                  className="rounded-lg bg-white/90 px-3 py-2 text-sm font-semibold text-ink disabled:opacity-50"
+                >
+                  {sending ? "…" : "Send"}
                 </button>
               </form>
             ) : (
-              <button onClick={() => startReply(p.id)} className="mt-2 rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10">
+              <button
+                onClick={() => startReply(p.id)}
+                className="mt-2 rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
+              >
                 ↩ Reply
               </button>
             ))}
-          {error && replyTo === p.id && <p className="mt-1 text-xs text-red-300">{error}</p>}
+          {error && replyTo === p.id && (
+            <p className="mt-1 text-xs text-red-300">{error}</p>
+          )}
         </div>
       ))}
     </div>
@@ -484,7 +670,15 @@ function ChatPopups({
 
 // ----------------------------------------------------------------- header
 
-function Header({ title, shareCode, notify }: { title: string; shareCode?: string; notify: (t: string) => void }) {
+function Header({
+  title,
+  shareCode,
+  notify,
+}: {
+  title: string;
+  shareCode?: string;
+  notify: (t: string) => void;
+}) {
   const role = useMyRole();
   const api = useRoomApi();
   const { chatEnabled, locked } = useRoomState();
@@ -492,14 +686,20 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
 
-  async function setting(changes: { locked?: boolean; chatEnabled?: boolean }, done: string) {
+  async function setting(
+    changes: { locked?: boolean; chatEnabled?: boolean },
+    done: string,
+  ) {
     setBusy(true);
     setMenu(false);
     try {
-      await api.call('/live/settings', { method: 'POST', body: JSON.stringify(changes) });
+      await api.call("/live/settings", {
+        method: "POST",
+        body: JSON.stringify(changes),
+      });
       notify(done);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Failed');
+      notify(e instanceof Error ? e.message : "Failed");
     } finally {
       setBusy(false);
     }
@@ -507,13 +707,13 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
 
   async function end() {
     setMenu(false);
-    if (!confirm('End the meeting for everyone?')) return;
+    if (!confirm("End the meeting for everyone?")) return;
     setBusy(true);
     try {
       // The server closes the room; LiveKit then disconnects everyone.
-      await api.call('/end', { method: 'POST' });
+      await api.call("/end", { method: "POST" });
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Could not end the meeting.');
+      notify(e instanceof Error ? e.message : "Could not end the meeting.");
       setBusy(false);
     }
   }
@@ -523,67 +723,130 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
     if (!shareCode) return;
     try {
       await navigator.clipboard.writeText(joinUrl(shareCode));
-      notify('Meeting link copied.');
+      notify("Meeting link copied.");
     } catch {
-      prompt('Copy the meeting link:', joinUrl(shareCode));
+      prompt("Copy the meeting link:", joinUrl(shareCode));
     }
   }
 
-  const actions = role === 'HOST' && [
-    shareCode && { key: 'copy', label: 'Copy link', onClick: copy },
-    {
-      key: 'lock',
-      label: locked ? 'Unlock meeting' : 'Lock meeting',
-      onClick: () => setting({ locked: !locked }, locked ? 'Meeting unlocked: people can ask to join again.' : 'Meeting locked: no new people can ask to join.'),
-    },
-    {
-      key: 'chat',
-      label: chatEnabled ? 'Turn off chat' : 'Turn on chat',
-      onClick: () => setting({ chatEnabled: !chatEnabled }, chatEnabled ? 'Chat turned off for participants.' : 'Chat turned on.'),
-    },
-  ].filter(Boolean) as { key: string; label: string; onClick: () => void }[];
+  const actions =
+    role === "HOST" &&
+    ([
+      shareCode && { key: "copy", label: "Copy link", onClick: copy },
+      {
+        key: "lock",
+        label: locked ? "Unlock meeting" : "Lock meeting",
+        onClick: () =>
+          setting(
+            { locked: !locked },
+            locked
+              ? "Meeting unlocked: people can ask to join again."
+              : "Meeting locked: no new people can ask to join.",
+          ),
+      },
+      {
+        key: "chat",
+        label: chatEnabled ? "Turn off chat" : "Turn on chat",
+        onClick: () =>
+          setting(
+            { chatEnabled: !chatEnabled },
+            chatEnabled
+              ? "Chat turned off for participants."
+              : "Chat turned on.",
+          ),
+      },
+    ].filter(Boolean) as { key: string; label: string; onClick: () => void }[]);
 
-  const btn = 'rounded-lg border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50';
+  const btn =
+    "rounded-lg border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50";
+  const iconBtn =
+    "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20 hover:bg-white/10";
   return (
     <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-white sm:px-4 sm:py-2.5">
-      <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold sm:flex">NM</div>
+      <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold sm:flex">
+        NM
+      </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium sm:text-base">{title}</div>
         <div className="flex items-center gap-1.5 text-[11px] text-white/60">
           <span>{count} in meeting</span>
-          {locked && <span className="rounded bg-amber-500/20 px-1.5 text-amber-300">Locked</span>}
-          {role === 'COHOST' && <span className="rounded bg-brand-500/30 px-1.5 text-brand-100">Co-host</span>}
-          {role === 'HOST' && <span className="rounded bg-white/10 px-1.5">Host</span>}
+          {locked && (
+            <span className="rounded bg-amber-500/20 px-1.5 text-amber-300">
+              Locked
+            </span>
+          )}
+          {role === "COHOST" && (
+            <span className="rounded bg-brand-500/30 px-1.5 text-brand-100">
+              Co-host
+            </span>
+          )}
+          {role === "HOST" && (
+            <span className="rounded bg-white/10 px-1.5">Host</span>
+          )}
         </div>
       </div>
+      <MiniWindowButton className={iconBtn} />
+      <FullscreenButton className={iconBtn} />
       {actions && (
         <>
           {/* Wide screens: buttons in the header. */}
           <div className="hidden items-center gap-2 md:flex">
             {actions.map((a) => (
-              <button key={a.key} onClick={a.onClick} disabled={busy} className={btn}>
+              <button
+                key={a.key}
+                onClick={a.onClick}
+                disabled={busy}
+                className={btn}
+              >
                 {a.label}
               </button>
             ))}
-            <button onClick={end} disabled={busy} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
+            <button
+              onClick={end}
+              disabled={busy}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50"
+            >
               End for everyone
             </button>
           </div>
           {/* Phones: one menu. */}
           <div className="relative md:hidden">
-            <button onClick={() => setMenu((o) => !o)} aria-expanded={menu} aria-label="Host controls" className="rounded-lg border border-white/20 px-3 py-1.5 text-sm">
+            <button
+              onClick={() => setMenu((o) => !o)}
+              aria-expanded={menu}
+              aria-label="Host controls"
+              className="rounded-lg border border-white/20 px-3 py-1.5 text-sm"
+            >
               Host ▾
             </button>
             {menu && (
               <>
-                <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setMenu(false)} />
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl" role="menu">
+                <button
+                  className="fixed inset-0 z-40 cursor-default"
+                  aria-label="Close menu"
+                  onClick={() => setMenu(false)}
+                />
+                <div
+                  className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl"
+                  role="menu"
+                >
                   {actions.map((a) => (
-                    <button key={a.key} role="menuitem" onClick={a.onClick} disabled={busy} className="block w-full px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-50">
+                    <button
+                      key={a.key}
+                      role="menuitem"
+                      onClick={a.onClick}
+                      disabled={busy}
+                      className="block w-full px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-50"
+                    >
                       {a.label}
                     </button>
                   ))}
-                  <button role="menuitem" onClick={end} disabled={busy} className="block w-full border-t border-slate-100 px-4 py-3 text-left font-medium text-red-600 hover:bg-red-50">
+                  <button
+                    role="menuitem"
+                    onClick={end}
+                    disabled={busy}
+                    className="block w-full border-t border-slate-100 px-4 py-3 text-left font-medium text-red-600 hover:bg-red-50"
+                  >
                     End for everyone
                   </button>
                 </div>
@@ -605,13 +868,29 @@ function BarButton({
   onClick,
   children,
   ...rest
-}: { label: string; active?: boolean; badge?: number; onClick: () => void; children: React.ReactNode } & React.HTMLAttributes<HTMLButtonElement>) {
+}: {
+  label: string;
+  active?: boolean;
+  badge?: number;
+  onClick: () => void;
+  children: React.ReactNode;
+} & React.HTMLAttributes<HTMLButtonElement>) {
   return (
-    <button {...rest} className="lk-button nm-ctl" aria-label={label} title={label} aria-pressed={active} onClick={onClick} style={{ position: 'relative' }}>
+    <button
+      {...rest}
+      className="lk-button nm-ctl"
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      onClick={onClick}
+      style={{ position: "relative" }}
+    >
       {children}
       <span className="nm-ctl-label">{label}</span>
       {!!badge && badge > 0 && (
-        <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white">{badge}</span>
+        <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white">
+          {badge}
+        </span>
       )}
     </button>
   );
@@ -620,29 +899,45 @@ function BarButton({
 function HandButton({ notify }: { notify: (t: string) => void }) {
   const api = useRoomApi();
   const { localParticipant } = useLocalParticipant();
-  const { attributes } = useParticipantAttributes({ participant: localParticipant });
+  const { attributes } = useParticipantAttributes({
+    participant: localParticipant,
+  });
   const raised = !!attributes?.hand;
   const [busy, setBusy] = useState(false);
   async function toggle() {
     if (busy) return;
     setBusy(true);
     try {
-      await api.call('/live/hand', { method: 'POST', body: JSON.stringify({ raised: !raised }) });
+      await api.call("/live/hand", {
+        method: "POST",
+        body: JSON.stringify({ raised: !raised }),
+      });
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Failed');
+      notify(e instanceof Error ? e.message : "Failed");
     } finally {
       setBusy(false);
     }
   }
   return (
-    <BarButton label={raised ? 'Lower hand' : 'Raise hand'} active={raised} onClick={toggle} aria-disabled={busy}>
+    <BarButton
+      label={raised ? "Lower hand" : "Raise hand"}
+      active={raised}
+      onClick={toggle}
+      aria-disabled={busy}
+    >
       <span className="text-lg leading-none">✋</span>
     </BarButton>
   );
 }
 
 /** Phones: reactions, attendance and switching camera live here. */
-function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () => void }) {
+function MoreMenu({
+  staff,
+  onAttendance,
+}: {
+  staff: boolean;
+  onAttendance: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const react = useReact();
   const { localParticipant, isCameraEnabled } = useLocalParticipant();
@@ -652,7 +947,7 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
     if (!open) return;
     navigator.mediaDevices
       ?.enumerateDevices()
-      .then((d) => setCams(d.filter((x) => x.kind === 'videoinput').length))
+      .then((d) => setCams(d.filter((x) => x.kind === "videoinput").length))
       .catch(() => {});
   }, [open]);
 
@@ -662,18 +957,34 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
     const track = pub?.track as LocalVideoTrack | undefined;
     if (!track) return;
     const current = facingModeFromLocalTrack(track).facingMode;
-    await track.restartTrack({ facingMode: current === 'environment' ? 'user' : 'environment' }).catch(() => {});
+    await track
+      .restartTrack({
+        facingMode: current === "environment" ? "user" : "environment",
+      })
+      .catch(() => {});
   }
 
   return (
     <div className="relative sm:hidden">
-      <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <BarButton
+        label="More"
+        active={open}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
         <span className="text-lg leading-none">⋯</span>
       </BarButton>
       {open && (
         <>
-          <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl bg-white text-sm text-ink shadow-2xl" role="menu">
+          <button
+            className="fixed inset-0 z-40 cursor-default"
+            aria-label="Close menu"
+            onClick={() => setOpen(false)}
+          />
+          <div
+            className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl bg-white text-sm text-ink shadow-2xl"
+            role="menu"
+          >
             <div className="flex justify-between border-b border-slate-100 px-3 py-2">
               {REACTIONS.map((e) => (
                 <button
@@ -691,7 +1002,11 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
               ))}
             </div>
             {isCameraEnabled && cams > 1 && (
-              <button role="menuitem" onClick={flip} className="block w-full px-4 py-3 text-left hover:bg-slate-50">
+              <button
+                role="menuitem"
+                onClick={flip}
+                className="block w-full px-4 py-3 text-left hover:bg-slate-50"
+              >
                 🔄 Switch camera
               </button>
             )}
@@ -716,18 +1031,35 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
 
 function PeopleIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden
+    >
       <circle cx="6" cy="5" r="2.6" />
       <path d="M1 13.5c0-2.6 2.2-4.3 5-4.3s5 1.7 5 4.3V14H1z" />
       <circle cx="11.6" cy="5.6" r="2" opacity=".7" />
-      <path d="M12 9.3c1.9.2 3 1.6 3 3.6V14h-2.6v-.5c0-1.6-.5-3-1.6-3.9.4-.2.8-.3 1.2-.3z" opacity=".7" />
+      <path
+        d="M12 9.3c1.9.2 3 1.6 3 3.6V14h-2.6v-.5c0-1.6-.5-3-1.6-3.9.4-.2.8-.3 1.2-.3z"
+        opacity=".7"
+      />
     </svg>
   );
 }
 
 function ClipboardIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden
+    >
       <rect x="3" y="2.5" width="10" height="12" rx="1.5" />
       <path d="M6 2.5h4v2H6zM5.5 8l1.5 1.5L10.5 6M5.5 11.5h5" />
     </svg>
@@ -736,7 +1068,7 @@ function ClipboardIcon() {
 
 // -------------------------------------------------------------- reactions
 
-const REACTIONS = ['👍', '👏', '❤️', '😂', '😮', '🎉'] as const;
+const REACTIONS = ["👍", "👏", "❤️", "😂", "😮", "🎉"] as const;
 
 interface FloatingReaction {
   id: number;
@@ -748,15 +1080,22 @@ interface FloatingReaction {
 const reactionBus = new EventTarget();
 
 function useReact() {
-  const { send } = useDataChannel('reaction');
+  const { send } = useDataChannel("reaction");
   const { localParticipant } = useLocalParticipant();
   const last = useRef(0);
   return useCallback(
     async (emoji: string) => {
       if (Date.now() - last.current < 600) return; // gentle rate limit
       last.current = Date.now();
-      reactionBus.dispatchEvent(new CustomEvent('reaction', { detail: { emoji, name: localParticipant.name || 'You' } }));
-      await send(new TextEncoder().encode(JSON.stringify({ emoji })), { reliable: false, topic: 'reaction' });
+      reactionBus.dispatchEvent(
+        new CustomEvent("reaction", {
+          detail: { emoji, name: localParticipant.name || "You" },
+        }),
+      );
+      await send(new TextEncoder().encode(JSON.stringify({ emoji })), {
+        reliable: false,
+        topic: "reaction",
+      });
     },
     [send, localParticipant],
   );
@@ -771,9 +1110,18 @@ function ReactionPicker() {
         <span className="text-lg leading-none">😊</span>
       </BarButton>
       {open && (
-        <div className="absolute bottom-full left-1/2 z-50 mb-2 flex -translate-x-1/2 gap-1 rounded-full bg-neutral-800 p-1.5 shadow-lg" role="menu">
+        <div
+          className="absolute bottom-full left-1/2 z-50 mb-2 flex -translate-x-1/2 gap-1 rounded-full bg-neutral-800 p-1.5 shadow-lg"
+          role="menu"
+        >
           {REACTIONS.map((e) => (
-            <button key={e} role="menuitem" aria-label={`React ${e}`} onClick={() => react(e)} className="rounded-full px-1.5 text-2xl transition hover:scale-125">
+            <button
+              key={e}
+              role="menuitem"
+              aria-label={`React ${e}`}
+              onClick={() => react(e)}
+              className="rounded-full px-1.5 text-2xl transition hover:scale-125"
+            >
               {e}
             </button>
           ))}
@@ -789,15 +1137,18 @@ function Reactions() {
   const show = useCallback((emoji: string, name: string) => {
     if (!(REACTIONS as readonly string[]).includes(emoji)) return; // only known emojis
     const id = Date.now() + Math.random();
-    setItems((list) => [...list.slice(-20), { id, emoji, name, left: 5 + Math.random() * 20 }]);
+    setItems((list) => [
+      ...list.slice(-20),
+      { id, emoji, name, left: 5 + Math.random() * 20 },
+    ]);
     setTimeout(() => setItems((list) => list.filter((x) => x.id !== id)), 3500);
   }, []);
 
-  useDataChannel('reaction', (msg) => {
+  useDataChannel("reaction", (msg) => {
     if (!msg.from) return;
     try {
       const { emoji } = JSON.parse(new TextDecoder().decode(msg.payload));
-      show(String(emoji), msg.from.name || 'Someone');
+      show(String(emoji), msg.from.name || "Someone");
     } catch {
       /* ignore */
     }
@@ -808,66 +1159,27 @@ function Reactions() {
       const { emoji, name } = (e as CustomEvent).detail;
       show(emoji, name);
     };
-    reactionBus.addEventListener('reaction', onLocal);
-    return () => reactionBus.removeEventListener('reaction', onLocal);
+    reactionBus.addEventListener("reaction", onLocal);
+    return () => reactionBus.removeEventListener("reaction", onLocal);
   }, [show]);
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+    <div
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+      aria-hidden
+    >
       {items.map((r) => (
-        <div key={r.id} className="nm-float absolute bottom-4 flex flex-col items-center" style={{ left: `${r.left}%` }}>
+        <div
+          key={r.id}
+          className="nm-float absolute bottom-4 flex flex-col items-center"
+          style={{ left: `${r.left}%` }}
+        >
           <span className="text-4xl">{r.emoji}</span>
-          <span className="mt-0.5 max-w-28 truncate rounded bg-black/60 px-1.5 text-[11px] text-white">{r.name}</span>
+          <span className="mt-0.5 max-w-28 truncate rounded bg-black/60 px-1.5 text-[11px] text-white">
+            {r.name}
+          </span>
         </div>
       ))}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ stage
-
-/** Grid of everyone; switches to a focus layout while someone shares a screen. */
-function Stage() {
-  const tracks = useTracks(
-    [
-      { source: Track.Source.Camera, withPlaceholder: true },
-      { source: Track.Source.ScreenShare, withPlaceholder: false },
-    ],
-    { onlySubscribed: false },
-  );
-  const screen = useMemo(() => tracks.find((t) => isTrackReference(t) && t.source === Track.Source.ScreenShare), [tracks]);
-
-  if (screen) {
-    return (
-      <FocusLayoutContainer style={{ height: '100%' }}>
-        <CarouselLayout tracks={tracks.filter((t) => t !== screen)}>
-          <Tile />
-        </CarouselLayout>
-        <FocusLayout trackRef={screen} />
-      </FocusLayoutContainer>
-    );
-  }
-  return (
-    <GridLayout tracks={tracks} style={{ height: '100%' }}>
-      <Tile />
-    </GridLayout>
-  );
-}
-
-/** A participant tile with a raised-hand and role badge on top. */
-function Tile() {
-  const ref = useMaybeTrackRefContext();
-  const { attributes } = useParticipantAttributes({ participant: ref?.participant });
-  const role = attributes?.role;
-  return (
-    <div style={{ position: 'relative', height: '100%', width: '100%' }}>
-      <ParticipantTile style={{ height: '100%' }} />
-      <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
-        {attributes?.hand && <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm" title="Hand raised">✋</span>}
-        {(role === 'HOST' || role === 'COHOST') && (
-          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">{role === 'HOST' ? 'Host' : 'Co-host'}</span>
-        )}
-      </div>
     </div>
   );
 }

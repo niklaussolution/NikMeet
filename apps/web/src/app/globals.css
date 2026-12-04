@@ -62,3 +62,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .nm-pop { animation: none; }
 }
+
+/* LiveKit's own focus toggle does nothing here (we pin with the 📌 menu). */
+.lk-focus-toggle-button { display: none !important; }
