@@ -20,18 +20,17 @@ export interface LocalMedia {
 
 type Kind = 'audio' | 'video';
 
-const AUDIO: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-const VIDEO: VideoCaptureOptions = { facingMode: 'user', resolution: { width: 1280, height: 720, frameRate: 24 } };
+export const AUDIO: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+export const VIDEO: VideoCaptureOptions = { facingMode: 'user', resolution: { width: 1280, height: 720, frameRate: 24 } };
 
 const alive = (t?: { mediaStreamTrack?: MediaStreamTrack }) => !!t && t.mediaStreamTrack?.readyState !== 'ended';
 
 /**
- * Owns the camera and microphone from the device check until the room.
+ * Owns the camera and microphone on the device check (before joining).
  *
- * The same tracks are handed to the room and published there, so the browser
- * is never asked for the camera a second time. Phones allow only one open
- * camera, which is why a second request used to fail right after the
- * permission prompt.
+ * Pass `active` false once the room opens: the tracks are released there and
+ * the room opens the devices itself (LiveKit's standard path). Phones allow
+ * only one open camera, so the preview must let go before the room asks.
  *
  * - Both devices are asked for together first (one permission prompt). If that
  *   fails, each is tried alone, so only the device that failed is turned off.

@@ -26,14 +26,14 @@ import {
   useRoomContext,
   useTracks,
 } from '@livekit/components-react';
-import { ConnectionState, DisconnectReason, RoomEvent, Track, facingModeFromLocalTrack, type LocalVideoTrack, type RoomOptions } from 'livekit-client';
+import { DisconnectReason, RoomEvent, Track, facingModeFromLocalTrack, type LocalVideoTrack, type RoomOptions } from 'livekit-client';
 import type { DeviceChoices, MediaGrant } from '@/lib/live';
 import { ROLE_LABEL } from '@/lib/live';
 import { joinUrl } from '@/lib/meetings';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
-import { deviceErrorText, type LocalMedia } from './useLocalMedia';
+import { AUDIO, VIDEO, deviceErrorText } from './useLocalMedia';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -58,6 +58,8 @@ const ROOM_OPTIONS: RoomOptions = {
   adaptiveStream: true,
   dynacast: true,
   publishDefaults: { simulcast: true },
+  audioCaptureDefaults: AUDIO,
+  videoCaptureDefaults: VIDEO,
 };
 
 /** Screen sharing works in desktop browsers only. */
@@ -69,7 +71,6 @@ function screenShareSupported() {
 /** The live video room: header, video stage with controls, side panels. */
 export function MeetingRoom({
   grant,
-  media,
   devices,
   canScreenShare,
   api,
@@ -78,9 +79,10 @@ export function MeetingRoom({
   onLeave,
 }: {
   grant: MediaGrant;
-  /** Mic/camera already opened on the device check; published as they are. */
-  media: LocalMedia;
-  /** What the person chose on the device check (mic/camera on or off). */
+  /**
+   * What the person chose on the device check. The page must have released
+   * its preview tracks: the room opens the mic/camera itself once connected.
+   */
   devices: DeviceChoices;
   canScreenShare: boolean;
   api: RoomApi;
@@ -96,15 +98,17 @@ export function MeetingRoom({
     () => ({ meetingId: api.meetingId, call: (path, init) => apiRef.current.call(path, init) }),
     [api.meetingId],
   );
+  // Read once: LiveKit turns the devices on at connect; later toggles happen in the room.
+  const [initial] = useState(devices);
   return (
     <RoomApiContext.Provider value={stableApi}>
       <LiveKitRoom
         serverUrl={grant.serverUrl}
         token={grant.token}
         connect
-        // Devices are published from `media` below, never requested a second time.
-        audio={false}
-        video={false}
+        // Opened by LiveKit as soon as the room is connected (capture options in ROOM_OPTIONS).
+        audio={initial.micOn}
+        video={initial.camOn}
         options={ROOM_OPTIONS}
         onDisconnected={(r) => onLeave(toLeaveReason(r))}
         data-lk-theme="default"
@@ -113,7 +117,7 @@ export function MeetingRoom({
       >
         <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} media={media} devices={devices} />
+          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} />
         </LayoutContextProvider>
         <RoomAudioRenderer />
         {/* Phones may block sound until the person taps once. */}
@@ -140,43 +144,52 @@ export function MeetingRoom({
 }
 
 /**
- * Once connected: publishes the mic/camera opened on the device check. If one
- * of them is no longer usable (phones end tracks when the app goes to the
- * background, or it failed earlier) but the person wanted it on, it is opened
- * again here. Failures are shown, never silent.
+ * Shows mic/camera failures instead of failing silently. A device that is
+ * "busy" right after the preview let go of it gets one quiet retry first
+ * (common on Android phones).
  */
-function PublishLocalMedia({ media, devices, notify }: { media: LocalMedia; devices: DeviceChoices; notify: (t: string) => void }) {
+function DeviceErrors({ notify }: { notify: (t: string) => void }) {
   const room = useRoomContext();
-  const done = useRef(false);
   useEffect(() => {
-    const live = (t?: { mediaStreamTrack: MediaStreamTrack }) => !!t && t.mediaStreamTrack.readyState === 'live';
-    const publish = async () => {
-      if (done.current) return;
-      done.current = true;
-      const lp = room.localParticipant;
-      if (devices.micOn) {
-        try {
-          if (live(media.audio)) await lp.publishTrack(media.audio!, { source: Track.Source.Microphone });
-          else await lp.setMicrophoneEnabled(true);
-        } catch (e) {
-          notify(deviceErrorText(e as Error, 'audio'));
-        }
+    const retried = new Set<string>();
+    const onError = (e: Error, kind?: MediaDeviceKind) => {
+      const isAudio = kind ? kind === 'audioinput' : /audio|microphone/i.test(e.message);
+      const key = isAudio ? 'audio' : 'video';
+      if ((e.name === 'NotReadableError' || e.name === 'AbortError') && !retried.has(key)) {
+        retried.add(key);
+        setTimeout(() => {
+          const lp = room.localParticipant;
+          (isAudio ? lp.setMicrophoneEnabled(true) : lp.setCameraEnabled(true)).catch(() => {});
+        }, 800);
+        return;
       }
-      if (devices.camOn) {
-        try {
-          if (live(media.video)) await lp.publishTrack(media.video!, { source: Track.Source.Camera });
-          else await lp.setCameraEnabled(true);
-        } catch (e) {
-          notify(deviceErrorText(e as Error, 'video'));
-        }
-      }
+      notify(deviceErrorText(e, isAudio ? 'audio' : 'video'));
     };
-    if (room.state === ConnectionState.Connected) void publish();
-    else room.on(RoomEvent.Connected, publish);
+    room.on(RoomEvent.MediaDevicesError, onError);
     return () => {
-      room.off(RoomEvent.Connected, publish);
+      room.off(RoomEvent.MediaDevicesError, onError);
     };
-  }, [room, media, devices, notify]);
+  }, [room, notify]);
+  return null;
+}
+
+/**
+ * Phones only play sound after a tap on the page. Any tap in the room turns
+ * sound on, so nobody depends on finding the "Tap to turn on sound" button.
+ */
+function UnlockAudio() {
+  const room = useRoomContext();
+  useEffect(() => {
+    const unlock = () => {
+      if (!room.canPlaybackAudio) room.startAudio().catch(() => {});
+    };
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
+    return () => {
+      document.removeEventListener('pointerdown', unlock, true);
+      document.removeEventListener('keydown', unlock, true);
+    };
+  }, [room]);
   return null;
 }
 
@@ -209,19 +222,7 @@ interface ChatPopup {
   body: string;
 }
 
-function RoomLayout({
-  title,
-  shareCode,
-  canScreenShare,
-  media,
-  devices,
-}: {
-  title: string;
-  shareCode?: string;
-  canScreenShare: boolean;
-  media: LocalMedia;
-  devices: DeviceChoices;
-}) {
+function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
   const api = useRoomApi();
@@ -230,13 +231,23 @@ function RoomLayout({
   panelRef.current = panel;
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [popups, setPopups] = useState<ChatPopup[]>([]);
+  // The popup being replied to stays until the reply is sent or closed.
+  const replyingRef = useRef<string | null>(null);
+  const dismissPopup = useCallback((id: string) => {
+    if (replyingRef.current === id) replyingRef.current = null;
+    setPopups((l) => l.filter((p) => p.id !== id));
+  }, []);
 
   // Messages from the host or a co-host pop up for everyone else while chat is closed.
   const onIncoming = useCallback((m: ChatMessage) => {
     if (panelRef.current === 'chat') return;
     if (m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
     setPopups((list) => [...list.filter((p) => p.id !== m.id).slice(-2), { id: m.id, name: m.from.name, role: m.from.role, body: m.body }]);
-    setTimeout(() => setPopups((list) => list.filter((p) => p.id !== m.id)), 7000);
+    const hide = () => {
+      if (replyingRef.current === m.id) return void setTimeout(hide, 2000);
+      setPopups((list) => list.filter((p) => p.id !== m.id));
+    };
+    setTimeout(hide, 8000);
   }, []);
 
   const chat = useChat(panel === 'chat', onIncoming);
@@ -279,14 +290,21 @@ function RoomLayout({
 
   return (
     <>
-      <PublishLocalMedia media={media} devices={devices} notify={notify} />
+      <DeviceErrors notify={notify} />
+      <UnlockAudio />
       <Header title={title} shareCode={shareCode} notify={notify} />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 flex-1 p-1 sm:p-2">
             <Stage />
             <Reactions />
-            <ChatPopups popups={popups} onOpen={() => setPanel('chat')} onDismiss={(id) => setPopups((l) => l.filter((p) => p.id !== id))} />
+            <ChatPopups
+              popups={popups}
+              send={chat.send}
+              onOpen={() => setPanel('chat')}
+              onDismiss={dismissPopup}
+              onReplying={(id) => (replyingRef.current = id)}
+            />
           </div>
           <div
             className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
@@ -355,22 +373,107 @@ function RoomLayout({
 
 // ------------------------------------------------------------ chat popups
 
-function ChatPopups({ popups, onOpen, onDismiss }: { popups: ChatPopup[]; onOpen: () => void; onDismiss: (id: string) => void }) {
+/**
+ * Host/co-host messages shown over the video, bottom left, see-through with
+ * white text (like captions). Reply answers right there without opening chat.
+ */
+function ChatPopups({
+  popups,
+  send,
+  onOpen,
+  onDismiss,
+  onReplying,
+}: {
+  popups: ChatPopup[];
+  send: (body: string) => Promise<void>;
+  onOpen: () => void;
+  onDismiss: (id: string) => void;
+  onReplying: (id: string | null) => void;
+}) {
+  const { chatEnabled } = useRoomState();
+  const role = useMyRole();
+  const canSend = chatEnabled || role !== 'PARTICIPANT';
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const startReply = (id: string) => {
+    setReplyTo(id);
+    setText('');
+    setError(null);
+    onReplying(id);
+  };
+  const stopReply = () => {
+    setReplyTo(null);
+    onReplying(null);
+  };
+
+  // The popup went away (e.g. chat opened): close the reply box too.
+  useEffect(() => {
+    if (replyTo && !popups.some((p) => p.id === replyTo)) {
+      setReplyTo(null);
+      onReplying(null);
+    }
+  }, [popups, replyTo, onReplying]);
+
+  async function submit(e: React.FormEvent, p: ChatPopup) {
+    e.preventDefault();
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await send(`@${p.name} ${body}`);
+      stopReply();
+      onDismiss(p.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send.');
+    } finally {
+      setSending(false);
+    }
+  }
+
   if (popups.length === 0) return null;
   return (
-    <div className="absolute right-2 top-2 z-30 flex w-[min(20rem,calc(100%-1rem))] flex-col gap-2" aria-live="polite">
+    <div className="absolute bottom-2 left-2 z-30 flex w-[min(24rem,calc(100%-1rem))] flex-col gap-2" aria-live="polite">
       {popups.map((p) => (
-        <div key={p.id} className="nm-pop flex items-start gap-2 rounded-xl bg-white/95 p-3 text-sm text-ink shadow-xl ring-1 ring-black/5">
-          <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Message from ${p.name}. Open chat`}>
-            <span className="flex items-baseline gap-1.5">
-              <span className="truncate font-semibold">{p.name}</span>
-              <span className="shrink-0 text-[11px] font-medium text-brand-600">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ''}</span>
-            </span>
-            <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-slate-700">{p.body}</span>
-          </button>
-          <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-ink">
-            ✕
-          </button>
+        <div key={p.id} className="nm-pop rounded-xl bg-black/45 p-3 text-sm text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md">
+          <div className="flex items-start gap-2">
+            <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Message from ${p.name}. Open chat`}>
+              <span className="flex items-baseline gap-1.5">
+                <span className="truncate font-semibold">{p.name}</span>
+                <span className="shrink-0 text-[11px] font-medium text-white/70">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ''}</span>
+              </span>
+              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">{p.body}</span>
+            </button>
+            <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-white/60 hover:bg-white/10 hover:text-white">
+              ✕
+            </button>
+          </div>
+          {canSend &&
+            (replyTo === p.id ? (
+              <form onSubmit={(e) => submit(e, p)} className="mt-2 flex gap-2">
+                <input
+                  autoFocus
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && stopReply()}
+                  maxLength={1000}
+                  placeholder={`Reply to ${p.name}`}
+                  aria-label={`Reply to ${p.name}`}
+                  className="min-w-0 flex-1 rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none sm:text-sm"
+                />
+                <button type="submit" disabled={sending || !text.trim()} className="rounded-lg bg-white/90 px-3 py-2 text-sm font-semibold text-ink disabled:opacity-50">
+                  {sending ? '…' : 'Send'}
+                </button>
+              </form>
+            ) : (
+              <button onClick={() => startReply(p.id)} className="mt-2 rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10">
+                ↩ Reply
+              </button>
+            ))}
+          {error && replyTo === p.id && <p className="mt-1 text-xs text-red-300">{error}</p>}
         </div>
       ))}
     </div>

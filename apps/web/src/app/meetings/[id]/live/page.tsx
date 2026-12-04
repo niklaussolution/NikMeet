@@ -21,8 +21,8 @@ export default function HostLivePage() {
   const [grant, setGrant] = useState<MediaGrant | null>(null);
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(false);
-  // Camera/mic opened once on the device check and carried into the room.
-  const local = useLocalMedia(!!m && !left && m.status !== 'ENDED' && m.status !== 'CANCELLED', devices, setDevices);
+  // Camera/mic preview on the device check. Released when the room opens; the room opens them itself.
+  const local = useLocalMedia(!!m && !grant && !left && m.status !== 'ENDED' && m.status !== 'CANCELLED', devices, setDevices);
 
   useEffect(() => {
     api<MeetingDetail>(`/meetings/${id}`)
@@ -58,7 +58,6 @@ export default function HostLivePage() {
     return (
       <MeetingRoom
         grant={grant}
-        media={local.media}
         devices={devices}
         canScreenShare
         title={m.title}

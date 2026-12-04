@@ -94,8 +94,8 @@ export default function JoinPage() {
   const [recent, setRecent] = useState<RecentIdentity[]>([]);
   const [typing, setTyping] = useState(false);
 
-  // Camera/mic are opened once here and carried into the room.
-  const mediaActive = phase.kind === 'form' || phase.kind === 'waiting' || phase.kind === 'room';
+  // Camera/mic preview before joining. Released when the room opens; the room opens them itself.
+  const mediaActive = phase.kind === 'form' || phase.kind === 'waiting';
   const local = useLocalMedia(mediaActive, devices, setDevices);
 
   useEffect(() => {
@@ -256,7 +256,6 @@ export default function JoinPage() {
     return (
       <MeetingRoom
         grant={phase.grant}
-        media={local.media}
         devices={devices}
         canScreenShare={phase.grant.meeting.screenShareEnabled}
         title={phase.grant.meeting.title}
