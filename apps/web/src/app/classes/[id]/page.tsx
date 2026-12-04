@@ -73,8 +73,12 @@ function ClassView() {
             {s.endDate ? ` to ${s.endDate}` : ', no end date'} · {s.timezone} · Host {s.host.name}
           </p>
         </div>
-        {s.isActive && (
-          <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/classes/${s.id}/attendance`}>
+            <Button>Attendance register</Button>
+          </Link>
+          {s.isActive && (
+          <>
             <Link href={`/classes/${s.id}/edit`}>
               <Button variant="secondary">Edit</Button>
             </Link>
@@ -85,8 +89,9 @@ function ClassView() {
             >
               Stop class
             </Button>
-          </div>
-        )}
+          </>
+          )}
+        </div>
       </div>
 
       {s.isActive && (

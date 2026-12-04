@@ -23,7 +23,8 @@ import {
 import { DisconnectReason, Track } from 'livekit-client';
 import type { DeviceChoices, MediaGrant } from '@/lib/live';
 import { joinUrl } from '@/lib/meetings';
-import { ChatPanel, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
+import { AttendanceSheet } from '@/components/AttendanceSheet';
+import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster } from './roomHooks';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
@@ -93,11 +94,12 @@ export function MeetingRoom({
   );
 }
 
-type Panel = 'people' | 'chat' | null;
+type Panel = 'people' | 'chat' | 'attendance' | null;
 
 function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
+  const api = useRoomApi();
   const [panel, setPanel] = useState<Panel>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const chat = useChat(panel === 'chat');
@@ -117,7 +119,10 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
   useEffect(() => {
     if (role === 'HOST' && prevRole.current !== 'HOST') setPanel((p) => p ?? 'people');
     if (prevRole.current === 'PARTICIPANT' && role === 'COHOST') notify('You are now a co-host. You can admit people from the People panel.');
-    if (prevRole.current === 'COHOST' && role === 'PARTICIPANT') notify('You are no longer a co-host.');
+    if (prevRole.current === 'COHOST' && role === 'PARTICIPANT') {
+      notify('You are no longer a co-host.');
+      setPanel((p) => (p === 'attendance' ? null : p));
+    }
     prevRole.current = role;
   }, [role, notify]);
 
@@ -154,9 +159,21 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
             <BarButton active={panel === 'people'} onClick={() => toggle('people')} badge={staff ? waiting + handCount : handCount}>
               People
             </BarButton>
+            {staff && (
+              <BarButton active={panel === 'attendance'} onClick={() => toggle('attendance')}>
+                Attendance
+              </BarButton>
+            )}
           </div>
         </div>
         {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
+        {panel === 'attendance' && staff && (
+          <PanelShell title="Attendance" onClose={() => setPanel(null)}>
+            <div className="flex-1 overflow-y-auto px-4 py-3">
+              <AttendanceSheet call={api.call} pollMs={5000} compact />
+            </div>
+          </PanelShell>
+        )}
         {panel === 'people' &&
           (staff ? (
             <StaffPeoplePanel roster={roster} reload={reload} onClose={() => setPanel(null)} notify={notify} />

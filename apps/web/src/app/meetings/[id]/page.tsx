@@ -7,6 +7,7 @@ import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { InviteeTable } from '@/components/InviteeTable';
+import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { api } from '@/lib/api';
 import { formatDateTime, formatDuration, formatTime, MeetingDetail, statusInfo } from '@/lib/meetings';
 
@@ -32,6 +33,7 @@ function MeetingView() {
   const load = useCallback(() => {
     api<MeetingDetail>(`/meetings/${id}`).then(setM).catch((e) => setError(e.message));
   }, [id]);
+  const meetingCall = useCallback(<T,>(path: string, init?: RequestInit) => api<T>(`/meetings/${id}${path}`, init), [id]);
   useEffect(load, [load]);
 
   async function endMeeting() {
@@ -164,6 +166,25 @@ function MeetingView() {
       </section>
 
       {m.description && <p className="mt-6 whitespace-pre-line text-slate-700">{m.description}</p>}
+
+      {(m.status === 'LIVE' || m.status === 'ENDED') && (
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Attendance</h2>
+              <p className="text-sm text-slate-500">
+                {m.status === 'LIVE'
+                  ? 'You and your co-hosts can mark it during the meeting.'
+                  : 'Changes made now are flagged as “edited later” and kept in the history.'}
+              </p>
+            </div>
+            <a href={`/api/meetings/${m.id}/attendance/export.csv`} className="text-sm font-medium text-brand-600 hover:underline">
+              Download CSV
+            </a>
+          </div>
+          <AttendanceSheet call={meetingCall} pollMs={m.status === 'LIVE' ? 10000 : undefined} />
+        </section>
+      )}
 
       <section className="mt-6">
         <h2 className="mb-3 font-semibold">Expected participants · {m.invitees.length}</h2>

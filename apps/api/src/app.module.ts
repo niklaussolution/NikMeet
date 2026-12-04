@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { ParticipantsModule } from './participants/participants.module';
 import { MeetingsModule } from './meetings/meetings.module';
 import { JoinModule } from './join/join.module';
+import { AttendanceModule } from './attendance/attendance.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -20,6 +21,7 @@ import { HealthController } from './health.controller';
     ParticipantsModule,
     MeetingsModule,
     JoinModule,
+    AttendanceModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
