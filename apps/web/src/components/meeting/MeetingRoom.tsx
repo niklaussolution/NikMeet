@@ -33,7 +33,7 @@ import { joinUrl } from '@/lib/meetings';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
-import { AUDIO, VIDEO, deviceErrorText } from './useLocalMedia';
+import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -57,7 +57,8 @@ function toLeaveReason(r?: DisconnectReason): LeaveReason {
 const ROOM_OPTIONS: RoomOptions = {
   adaptiveStream: true,
   dynacast: true,
-  publishDefaults: { simulcast: true },
+  // Phones cap their upload so a weak mobile connection is not flooded.
+  publishDefaults: IS_PHONE ? { simulcast: true, videoEncoding: { maxBitrate: 900_000, maxFramerate: 24 } } : { simulcast: true },
   audioCaptureDefaults: AUDIO,
   videoCaptureDefaults: VIDEO,
 };
@@ -65,7 +66,7 @@ const ROOM_OPTIONS: RoomOptions = {
 /** Screen sharing works in desktop browsers only. */
 function screenShareSupported() {
   if (typeof navigator === 'undefined') return false;
-  return !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  return !!navigator.mediaDevices?.getDisplayMedia && !IS_PHONE;
 }
 
 /** The live video room: header, video stage with controls, side panels. */
@@ -242,7 +243,8 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
   const onIncoming = useCallback((m: ChatMessage) => {
     if (panelRef.current === 'chat') return;
     if (m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
-    setPopups((list) => [...list.filter((p) => p.id !== m.id).slice(-2), { id: m.id, name: m.from.name, role: m.from.role, body: m.body }]);
+    // Only the newest message is shown; an older one stays only while someone is replying to it.
+    setPopups((list) => [...list.filter((p) => p.id !== m.id && p.id === replyingRef.current), { id: m.id, name: m.from.name, role: m.from.role, body: m.body }]);
     const hide = () => {
       if (replyingRef.current === m.id) return void setTimeout(hide, 2000);
       setPopups((list) => list.filter((p) => p.id !== m.id));

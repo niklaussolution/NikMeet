@@ -21,7 +21,13 @@ export interface LocalMedia {
 type Kind = 'audio' | 'video';
 
 export const AUDIO: AudioCaptureOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-export const VIDEO: VideoCaptureOptions = { facingMode: 'user', resolution: { width: 1280, height: 720, frameRate: 24 } };
+/** True on phones and tablets (evaluated in the browser; false while rendering on the server). */
+export const IS_PHONE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+// Phones on mobile data send 540p: lighter to upload and smoother over weak networks.
+export const VIDEO: VideoCaptureOptions = {
+  facingMode: 'user',
+  resolution: IS_PHONE ? { width: 960, height: 540, frameRate: 24 } : { width: 1280, height: 720, frameRate: 24 },
+};
 
 const alive = (t?: { mediaStreamTrack?: MediaStreamTrack }) => !!t && t.mediaStreamTrack?.readyState !== 'ended';
 
