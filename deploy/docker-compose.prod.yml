@@ -61,6 +61,13 @@ services:
           udp_port: 17882
           node_ip: ${PUBLIC_IP:?set PUBLIC_IP in deploy/.env}
           use_external_ip: false
+          # Media only on the public address. Without this LiveKit also listens
+          # on every Docker/WireGuard/libvirt network of the server, maps them all
+          # to node_ip, and can answer phones from a private address that never
+          # reaches the internet (they then fall back to slow TCP).
+          ips:
+            includes:
+              - ${PUBLIC_IP}/32
         # Built-in TURN relay. Phones on carrier networks (CGNAT) often cannot
         # keep a direct UDP path to 17882 and fall back to TCP, which makes
         # video stutter; through the relay they still get UDP.
