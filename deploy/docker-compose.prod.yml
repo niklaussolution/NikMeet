@@ -1,0 +1,155 @@
+# Niklaus Meet production stack (single application server).
+#
+#   cd /opt/nikmeet
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+#
+# Server rules: this server already runs other services. Nothing here may take
+# a port they use, and nothing may be reachable from outside except through
+# Nginx and LiveKit's two media ports.
+#   - postgres/redis/web publish on 127.0.0.1 only (Docker bypasses ufw, so a
+#     0.0.0.0 publish would be open to the internet).
+#   - api/livekit use host networking, so ufw applies to them; only 17881/tcp
+#     and 17882/udp are opened in ufw.
+#
+# Ports: web 3100, api 4100, postgres 15432, redis 16379,
+#        livekit 17880 (signal, behind Nginx), 17881/tcp + 17882/udp (media).
+name: nikmeet
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nikmeet-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nikmeet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: nikmeet
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: [nikmeet_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nikmeet"]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    container_name: nikmeet-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:16379:6379"]
+    volumes: [nikmeet_redisdata:/data]
+    logging: *logging
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    container_name: nikmeet-livekit
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [redis]
+    environment:
+      # Whole config passed in the environment so the keys stay in deploy/.env.
+      LIVEKIT_CONFIG: |
+        port: 17880
+        rtc:
+          tcp_port: 17881
+          udp_port: 17882
+          node_ip: ${PUBLIC_IP:?set PUBLIC_IP in deploy/.env}
+          use_external_ip: false
+        redis:
+          address: 127.0.0.1:16379
+        keys:
+          ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls:
+            - http://127.0.0.1:4100/api/webhooks/livekit
+        room:
+          max_participants: 25
+          empty_timeout: 300
+        logging:
+          level: info
+    logging: *logging
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+      target: runtime
+    image: nikmeet-api:latest
+    container_name: nikmeet-api
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment: &api_env
+      NODE_ENV: production
+      PORT: "4100"
+      HOST: 127.0.0.1
+      WEB_ORIGIN: https://${WEB_HOST:?set WEB_HOST}
+      DATABASE_URL: postgresql://nikmeet:${POSTGRES_PASSWORD}@127.0.0.1:15432/nikmeet?schema=public
+      REDIS_URL: redis://127.0.0.1:16379
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_EXPIRES_IN: 12h
+      LIVEKIT_URL: http://127.0.0.1:17880
+      LIVEKIT_PUBLIC_URL: wss://${MEDIA_HOST:?set MEDIA_HOST}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      MAX_PARTICIPANTS_PER_ROOM: "25"
+      MAX_PARTICIPANTS_PLATFORM: "50"
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      retries: 5
+      start_period: 20s
+    logging: *logging
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    image: nikmeet-web:latest
+    container_name: nikmeet-web
+    restart: unless-stopped
+    ports: ["127.0.0.1:3100:3100"]
+    depends_on: [api]
+    logging: *logging
+
+  # One-off jobs (not started by `up`):
+  #   ... run --rm migrate        apply database migrations
+  #   ... run --rm seed           create the first admin/host account
+  migrate:
+    profiles: [tools]
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+      target: builder
+    image: nikmeet-api-tools:latest
+    network_mode: host
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment: *api_env
+    command: ["npx", "prisma", "migrate", "deploy"]
+
+  seed:
+    profiles: [tools]
+    image: nikmeet-api-tools:latest
+    network_mode: host
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *api_env
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Admin}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    command: ["npx", "ts-node", "prisma/seed.ts"]
+
+volumes:
+  nikmeet_pgdata:
+  nikmeet_redisdata:

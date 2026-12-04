@@ -6,3 +6,6 @@ dist/
 *.log
 coverage/
 *.tsbuildinfo
+
+# Internal planning documents (kept local, not published)
+docs/

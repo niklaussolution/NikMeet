@@ -20,7 +20,9 @@ async function bootstrap() {
   app.enableCors({ origin: process.env.WEB_ORIGIN, credentials: true });
 
   const port = Number(process.env.PORT ?? 4100);
-  await app.listen(port);
-  console.log(`Niklaus Meet API listening on http://localhost:${port}/api`);
+  // Production sets HOST=127.0.0.1 so only Nginx (same server) can reach it.
+  const host = process.env.HOST;
+  await (host ? app.listen(port, host) : app.listen(port));
+  console.log(`Niklaus Meet API listening on http://${host ?? 'localhost'}:${port}/api`);
 }
 bootstrap();
