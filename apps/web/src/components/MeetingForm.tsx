@@ -51,7 +51,9 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   // Trainers: classes are always CLASS, their one-off meetings always GENERAL (link only, no attendance).
   const isTrainer = useSessionUser()?.role === 'TRAINER';
   const [kind, setKind] = useState<MeetingKind>(meeting?.kind ?? series?.kind ?? (mode.type === 'new' && isTrainer ? 'GENERAL' : 'CLASS'));
-  const showPeople = !(isTrainer && kind === 'GENERAL');
+  // Trainers never pick people here: students join a class from the Participants page
+  // (their "batch"), and general meetings have no list.
+  const showPeople = !isTrainer;
   const [start, setStart] = useState(meeting ? toLocalInput(meeting.scheduledStart) : toLocalInput(nextHalfHour()));
   const [duration, setDuration] = useState(initialDuration);
   const [days, setDays] = useState<number[]>(series?.daysOfWeek ?? [1, 2, 3, 4, 5]);
@@ -99,7 +101,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
       title,
       description,
       durationMinutes: when === 'recurring' ? classMinutes : duration,
-      participantIds: people.map((p) => p.id),
+      // Hidden picker: new items start with nobody listed; edits leave the list as it is.
+      participantIds: showPeople ? people.map((p) => p.id) : isNew ? [] : undefined,
       waitingRoomEnabled: waitingRoom,
       chatEnabled: chat,
       screenShareEnabled: screenShare,
@@ -312,8 +315,9 @@ export function MeetingForm({ mode }: { mode: Mode }) {
       )}
       {!showPeople && isNew && (
         <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance
-          for general meetings.
+          {when === 'recurring'
+            ? 'After you create the class, add students on the Participants page: choose this class as their batch when you add, edit or import them.'
+            : 'After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance for general meetings.'}
         </p>
       )}
 

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 // Field-level format checks (email/mobile) are done by normalize.ts so the
 // form and the importer share one rule set; DTOs only guard shape and size.
@@ -22,6 +22,11 @@ export class CreateParticipantDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  /** Trainers: the class (batch) to put this person in; null takes them out of every class. */
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string | null;
 }
 
 export class UpdateParticipantDto {
@@ -48,6 +53,11 @@ export class UpdateParticipantDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** Trainers: the class (batch) to put this person in; null takes them out of every class. */
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string | null;
 }
 
 export class ListParticipantsQuery {
@@ -101,4 +111,9 @@ export class ImportCommitDto {
   /** When true, existing participants (matched by email) get name/mobile updated. */
   @IsBoolean()
   updateExisting: boolean;
+
+  /** Trainers: put everyone in the file into this class (batch). */
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string;
 }

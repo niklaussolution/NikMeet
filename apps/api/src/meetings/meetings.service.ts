@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SessionUser, scopeOf } from '../auth/auth.service';
 import { generateJoinCode } from './join-code';
 import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
+import { placeInClass } from './batch';
 import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -609,24 +610,8 @@ export class MeetingsService {
     const ids = rows.map((r) => r.participantId);
     if (!ids.length) throw new BadRequestException('None of the selected students are in this class. Refresh and try again.');
 
-    const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.seriesInvitee.deleteMany({ where: { seriesId: id, participantId: { in: ids } } });
-      await tx.seriesInvitee.createMany({ data: ids.map((participantId) => ({ seriesId: dto.toSeriesId, participantId })), skipDuplicates: true });
-      await tx.meetingInvitee.deleteMany({
-        where: { participantId: { in: ids }, meeting: { seriesId: id, status: MeetingStatus.SCHEDULED, scheduledStart: { gt: now } } },
-      });
-      const upcoming = await tx.meeting.findMany({
-        where: { seriesId: dto.toSeriesId, status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.LIVE] }, scheduledEnd: { gt: now } },
-        select: { id: true },
-      });
-      if (upcoming.length) {
-        await tx.meetingInvitee.createMany({
-          data: upcoming.flatMap((m) => ids.map((participantId) => ({ meetingId: m.id, participantId }))),
-          skipDuplicates: true,
-        });
-      }
-    });
+    // A student is in one class of the trainer at a time.
+    await this.prisma.$transaction((tx) => placeInClass(tx, actor.id, ids, dto.toSeriesId));
     await this.audit(actor, 'series.students.move', 'series', id, { to: dto.toSeriesId, participantIds: ids });
     return { moved: ids.length, to: { id: dto.toSeriesId, title: target.title } };
   }

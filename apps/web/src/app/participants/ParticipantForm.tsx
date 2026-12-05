@@ -3,20 +3,25 @@
 import { useState } from 'react';
 import { api, ApiError, Participant } from '@/lib/api';
 import { Button, Field, inputClass } from '@/components/ui';
+import type { ClassOption } from '@/components/useClasses';
 
 interface Props {
   participant?: Participant | null;
+  /** Trainers: their classes, to choose this person's batch. */
+  classes?: ClassOption[] | null;
   onSaved: (p: Participant) => void;
   onCancel: () => void;
 }
 
 /** Add or edit one participant. */
-export function ParticipantForm({ participant, onSaved, onCancel }: Props) {
+export function ParticipantForm({ participant, classes, onSaved, onCancel }: Props) {
   const editing = !!participant;
   const [name, setName] = useState(participant?.name ?? '');
   const [email, setEmail] = useState(participant?.email ?? '');
   const [mobile, setMobile] = useState(participant?.mobile ?? '');
   const [notes, setNotes] = useState(participant?.notes ?? '');
+  const initialClass = participant?.batches?.[0]?.id ?? '';
+  const [classId, setClassId] = useState(initialClass);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +32,9 @@ export function ParticipantForm({ participant, onSaved, onCancel }: Props) {
     setErrors({});
     setFormError(null);
     try {
-      const body = JSON.stringify({ name, email, mobile, notes });
+      // Class: only sent when chosen (new) or changed (edit); empty on edit takes them out of their class.
+      const seriesId = !classes ? undefined : editing ? (classId !== initialClass ? classId || null : undefined) : classId || undefined;
+      const body = JSON.stringify({ name, email, mobile, notes, seriesId });
       const saved = editing
         ? await api<Participant>(`/participants/${participant!.id}`, { method: 'PATCH', body })
         : await api<Participant>('/participants', { method: 'POST', body });
@@ -51,6 +58,29 @@ export function ParticipantForm({ participant, onSaved, onCancel }: Props) {
       <Field label="Mobile number" error={errors.mobile} hint="Optional. 10–15 digits, e.g. 9876543210 or +919876543210.">
         <input type="tel" className={inputClass} value={mobile} onChange={(e) => setMobile(e.target.value)} />
       </Field>
+      {classes && (
+        <Field
+          label="Class (batch)"
+          hint={classes.length ? 'The class this person joins. Their upcoming sessions are updated.' : 'Create a class first to put people in it.'}
+        >
+          <select className={inputClass} value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <option value="">No class</option>
+            {/* Keep a stopped class visible if the person is still in it. */}
+            {participant?.batches
+              ?.filter((b) => !classes.some((c) => c.id === b.id))
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title} (stopped)
+                </option>
+              ))}
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field label="Notes" hint="Optional.">
         <textarea className={inputClass} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
       </Field>

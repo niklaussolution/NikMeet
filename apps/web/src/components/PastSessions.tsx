@@ -41,10 +41,8 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
 
   const load = useCallback(() => {
     api<Page>(`/series/${seriesId}/attendance/sessions?page=${page}`)
-      .then((d) => {
-        setData(d);
-        setOpen((cur) => cur ?? d.items[0]?.meeting.id ?? null);
-      })
+      // All sessions start collapsed; click one to see its students.
+      .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load sessions.'));
   }, [seriesId, page]);
   useEffect(load, [load]);

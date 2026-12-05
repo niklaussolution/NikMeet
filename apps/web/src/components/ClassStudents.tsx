@@ -64,7 +64,7 @@ export function ClassStudents({ seriesId, people, onMoved }: { seriesId: string;
   if (!people.length) {
     return (
       <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
-        No students yet. Use Edit to add students to this class.
+        No students yet. On the Participants page, choose this class as the batch when you add, edit or import people.
       </p>
     );
   }

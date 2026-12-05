@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { api, apiUpload } from '@/lib/api';
-import { Button } from '@/components/ui';
+import { Button, inputClass } from '@/components/ui';
+import type { ClassOption } from '@/components/useClasses';
 
 type RowStatus = 'new' | 'update' | 'unchanged' | 'invalid' | 'duplicate';
 
@@ -28,6 +29,7 @@ interface CommitResult {
   unchanged: number;
   skippedExisting: number;
   skippedInvalid: number;
+  placed?: number;
 }
 
 const STATUS_META: Record<RowStatus, { label: string; cls: string }> = {
@@ -38,7 +40,8 @@ const STATUS_META: Record<RowStatus, { label: string; cls: string }> = {
   duplicate: { label: 'Duplicate in file', cls: 'bg-orange-50 text-orange-700' },
 };
 
-export function ImportWizard({ onClose, onImported }: { onClose: () => void; onImported: (msg: string) => void }) {
+export function ImportWizard({ classes, onClose, onImported }: { classes?: ClassOption[] | null; onClose: () => void; onImported: (msg: string) => void }) {
+  const [classId, setClassId] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -67,27 +70,26 @@ export function ImportWizard({ onClose, onImported }: { onClose: () => void; onI
     }
   }
 
-  const importable = useMemo(
-    () => preview?.rows.filter((r) => r.status === 'new' || r.status === 'update') ?? [],
-    [preview],
-  );
+  const importable = useMemo(() => preview?.rows.filter((r) => r.status === 'new' || r.status === 'update') ?? [], [preview]);
   const willCreate = preview?.summary.new ?? 0;
   const willUpdate = updateExisting ? (preview?.summary.update ?? 0) : 0;
+  // With a class chosen, people already in the list are sent too, so they join the class.
+  const willPlace = classId ? importable.length + (preview?.summary.unchanged ?? 0) : 0;
 
   async function commit() {
     if (!preview) return;
     setBusy(true);
     setError(null);
     try {
-      const rows = importable
-        .filter((r) => updateExisting || r.status === 'new')
+      const rows = preview.rows
+        .filter((r) => r.status === 'new' || (r.status === 'update' && (updateExisting || classId)) || (r.status === 'unchanged' && classId))
         .map(({ name, email, mobile }) => ({ name, email, mobile }));
       const res = await api<CommitResult>('/participants/import/commit', {
         method: 'POST',
-        body: JSON.stringify({ rows, updateExisting }),
+        body: JSON.stringify({ rows, updateExisting, seriesId: classId || undefined }),
       });
       setResult(res);
-      onImported(`Imported: ${res.created} added, ${res.updated} updated`);
+      onImported(`Imported: ${res.created} added, ${res.updated} updated${res.placed ? `, ${res.placed} put in the class` : ''}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed');
     } finally {
@@ -106,6 +108,11 @@ export function ImportWizard({ onClose, onImported }: { onClose: () => void; onI
             {result.unchanged > 0 && <li>{result.unchanged} already up to date</li>}
             {result.skippedExisting > 0 && <li>{result.skippedExisting} existing participants left unchanged</li>}
             {result.skippedInvalid > 0 && <li>{result.skippedInvalid} rows skipped as invalid</li>}
+            {!!result.placed && (
+              <li>
+                {plural(result.placed, 'person')} put in {classes?.find((c) => c.id === classId)?.title ?? 'the class'}
+              </li>
+            )}
           </ul>
         </div>
         <div className="flex justify-end">
@@ -122,17 +129,10 @@ export function ImportWizard({ onClose, onImported }: { onClose: () => void; onI
       {/* Step 1: choose file */}
       <div className="rounded-xl border-2 border-dashed border-slate-300 p-6 text-center">
         <p className="text-sm text-slate-600">
-          Upload an Excel (<b>.xlsx</b>) or <b>.csv</b> file. The first row must have the headers <b>Name</b>, <b>Email</b> and optionally{' '}
-          <b>Mobile</b>.
+          Upload an Excel (<b>.xlsx</b>) or <b>.csv</b> file. The first row must have the headers <b>Name</b>, <b>Email</b> and optionally <b>Mobile</b>.
         </p>
         <div className="mt-4 flex items-center justify-center gap-3">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".xlsx,.csv"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-          />
+          <input ref={fileRef} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           <Button onClick={() => fileRef.current?.click()} disabled={busy}>
             {busy && !preview ? 'Reading…' : preview ? 'Choose a different file' : 'Choose file'}
           </Button>
@@ -175,7 +175,9 @@ export function ImportWizard({ onClose, onImported }: { onClose: () => void; onI
               <tbody>
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-3 py-6 text-center text-slate-500">No rows in this view.</td>
+                    <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                      No rows in this view.
+                    </td>
                   </tr>
                 )}
                 {shown.map((r) => (
@@ -213,26 +215,44 @@ export function ImportWizard({ onClose, onImported }: { onClose: () => void; onI
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={updateExisting} onChange={(e) => setUpdateExisting(e.target.checked)} />
               <span>
-                Update the {preview.summary.update} existing participant{preview.summary.update === 1 ? '' : 's'} whose name or mobile changed in
-                the sheet (matched by email)
+                Update the {preview.summary.update} existing participant{preview.summary.update === 1 ? '' : 's'} whose name or mobile changed in the sheet
+                (matched by email)
               </span>
             </label>
           )}
+          {classes && (
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Put everyone in a class (batch)</span>
+              <select className={inputClass} value={classId} onChange={(e) => setClassId(e.target.value)}>
+                <option value="">No class</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">New people and people already in your list from this file join the chosen class.</span>
+            </label>
+          )}
           {preview.summary.invalid + preview.summary.duplicate > 0 && (
-            <p className="text-sm text-slate-600">
-              Rows with problems will be skipped. Fix them in the sheet and import again if you need them.
-            </p>
+            <p className="text-sm text-slate-600">Rows with problems will be skipped. Fix them in the sheet and import again if you need them.</p>
           )}
 
           <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
             <p className="text-sm text-slate-600">
-              Will add <b>{willCreate}</b> and update <b>{willUpdate}</b>.
+              Will add <b>{willCreate}</b> and update <b>{willUpdate}</b>
+              {classId ? (
+                <>
+                  , and put <b>{willPlace}</b> in the class
+                </>
+              ) : null}
+              .
             </p>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={commit} disabled={busy || willCreate + willUpdate === 0}>
+              <Button onClick={commit} disabled={busy || willCreate + willUpdate + willPlace === 0}>
                 {busy ? 'Importing…' : 'Import'}
               </Button>
             </div>
@@ -252,7 +272,11 @@ function FilterChip({ label, active, onClick, warn = false }: { label: string; a
     <button
       onClick={onClick}
       className={`rounded-full border px-3 py-1 ${
-        active ? 'border-brand-600 bg-brand-600 text-white' : warn ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+        active
+          ? 'border-brand-600 bg-brand-600 text-white'
+          : warn
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
       }`}
     >
       {label}

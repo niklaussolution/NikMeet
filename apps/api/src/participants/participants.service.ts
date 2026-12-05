@@ -5,6 +5,7 @@ import { SessionUser, scopeOf } from '../auth/auth.service';
 import { CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, MAX_IMPORT_ROWS, UpdateParticipantDto } from './participants.dto';
 import { FieldErrors, normalizeEmail, normalizeMobile, normalizeName, validateParticipantFields } from './normalize';
 import { RawSheetRow } from './sheet-parser';
+import { assertOpenClass, placeInClass } from '../meetings/batch';
 
 export type PreviewStatus = 'new' | 'update' | 'unchanged' | 'invalid' | 'duplicate';
 
@@ -36,7 +37,13 @@ const participantSelect = {
   isActive: true,
   createdAt: true,
   updatedAt: true,
+  seriesInvites: { select: { series: { select: { id: true, title: true } } }, orderBy: { series: { title: 'asc' } } },
 } satisfies Prisma.ParticipantSelect;
+
+type SelectedParticipant = Prisma.ParticipantGetPayload<{ select: typeof participantSelect }>;
+
+/** Shapes a participant for the API: the classes they are in are their "batches". */
+const shape = ({ seriesInvites, ...p }: SelectedParticipant) => ({ ...p, batches: seriesInvites.map((i) => i.series) });
 
 /**
  * Participant lists. Each account works only with its own list: admins share
@@ -82,7 +89,7 @@ export class ParticipantsService {
       return typeof c === 'object' && c ? (c._all ?? 0) : 0;
     };
     return {
-      items,
+      items: items.map(shape),
       total,
       page,
       pageSize,
@@ -96,7 +103,14 @@ export class ParticipantsService {
       select: participantSelect,
     });
     if (!p) throw new NotFoundException('Participant not found');
-    return p;
+    return shape(p);
+  }
+
+  /** Only trainers have classes; checks the class before anything is written. */
+  private async checkClass(seriesId: string | null | undefined, actor: SessionUser) {
+    if (seriesId === undefined) return;
+    if (actor.role !== 'TRAINER') throw new BadRequestException('Only trainers put participants in classes.');
+    if (seriesId) await assertOpenClass(this.prisma, actor.id, seriesId);
   }
 
   private clean(dto: { name?: string; email?: string; mobile?: string }) {
@@ -115,17 +129,23 @@ export class ParticipantsService {
 
   async create(dto: CreateParticipantDto, actor: SessionUser) {
     const data = this.clean(dto);
+    await this.checkClass(dto.seriesId, actor);
     try {
-      const p = await this.prisma.participant.create({
-        data: {
-          ...data,
-          notes: dto.notes?.trim() || null,
-          createdById: actor.id,
-          ...listOf(actor),
-        },
-        select: participantSelect,
+      const created = await this.prisma.$transaction(async (tx) => {
+        const c = await tx.participant.create({
+          data: {
+            ...data,
+            notes: dto.notes?.trim() || null,
+            createdById: actor.id,
+            ...listOf(actor),
+          },
+          select: { id: true },
+        });
+        if (dto.seriesId) await placeInClass(tx, actor.id, [c.id], dto.seriesId);
+        return c;
       });
-      await this.audit(actor, 'participant.create', p.id, { email: p.email });
+      const p = await this.get(created.id, scopeOf(actor));
+      await this.audit(actor, 'participant.create', p.id, { email: p.email, seriesId: dto.seriesId ?? null });
       return p;
     } catch (e) {
       throw this.mapUniqueError(e);
@@ -139,18 +159,21 @@ export class ParticipantsService {
       email: dto.email ?? current.email,
       mobile: dto.mobile ?? current.mobile ?? '',
     });
+    await this.checkClass(dto.seriesId, actor);
     try {
-      const p = await this.prisma.participant.update({
-        where: { id },
-        data: {
-          ...data,
-          notes: dto.notes !== undefined ? dto.notes.trim() || null : undefined,
-          isActive: dto.isActive,
-        },
-        select: participantSelect,
+      await this.prisma.$transaction(async (tx) => {
+        await tx.participant.update({
+          where: { id },
+          data: {
+            ...data,
+            notes: dto.notes !== undefined ? dto.notes.trim() || null : undefined,
+            isActive: dto.isActive,
+          },
+        });
+        if (dto.seriesId !== undefined) await placeInClass(tx, actor.id, [id], dto.seriesId);
       });
       await this.audit(actor, 'participant.update', id, { changes: dto });
-      return p;
+      return this.get(id, scopeOf(actor));
     } catch (e) {
       throw this.mapUniqueError(e);
     }
@@ -216,6 +239,7 @@ export class ParticipantsService {
 
   /** Writes reviewed rows. Every row is re-validated server-side. */
   async commitImport(dto: ImportCommitDto, actor: SessionUser) {
+    await this.checkClass(dto.seriesId, actor);
     const seen = new Set<string>();
     const valid: { name: string; email: string; mobile: string | null }[] = [];
     let skippedInvalid = 0;
@@ -269,7 +293,16 @@ export class ParticipantsService {
             skippedExisting++;
           }
         }
-        return { created: created.count, updated, unchanged, skippedExisting };
+        // Everyone in the file goes into the chosen class, new or already listed.
+        let placed = 0;
+        if (dto.seriesId) {
+          const ids = (await tx.participant.findMany({ where: { scope: scopeOf(actor), email: { in: valid.map((v) => v.email) } }, select: { id: true } })).map(
+            (p) => p.id,
+          );
+          await placeInClass(tx, actor.id, ids, dto.seriesId);
+          placed = ids.length;
+        }
+        return { created: created.count, updated, unchanged, skippedExisting, placed };
       },
       { timeout: 60_000 },
     );

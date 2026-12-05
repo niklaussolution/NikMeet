@@ -6,6 +6,7 @@ import { Button, Modal, inputClass } from '@/components/ui';
 import { api, Participant } from '@/lib/api';
 import { ParticipantForm } from './ParticipantForm';
 import { ImportWizard } from './ImportWizard';
+import { useOpenClasses } from '@/components/useClasses';
 
 type StatusFilter = 'active' | 'inactive' | 'all';
 
@@ -38,6 +39,8 @@ function ParticipantsDirectory() {
   const [editing, setEditing] = useState<Participant | null | undefined>(undefined); // undefined = closed, null = new
   const [importOpen, setImportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const { isTrainer, classes } = useOpenClasses();
+  const cols = isTrainer ? 6 : 5;
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 300);
@@ -130,6 +133,7 @@ function ParticipantsDirectory() {
               <th className="px-4 py-3 font-medium">Name</th>
               <th className="px-4 py-3 font-medium">Email</th>
               <th className="px-4 py-3 font-medium">Mobile</th>
+              {isTrainer && <th className="px-4 py-3 font-medium">Batch</th>}
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3" />
             </tr>
@@ -137,21 +141,21 @@ function ParticipantsDirectory() {
           <tbody>
             {error && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-red-600">
+                <td colSpan={cols} className="px-4 py-10 text-center text-red-600">
                   {error}
                 </td>
               </tr>
             )}
             {!error && loading && !data && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={cols} className="px-4 py-10 text-center text-slate-500">
                   Loading…
                 </td>
               </tr>
             )}
             {!error && data && data.items.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-12 text-center text-slate-500">
+                <td colSpan={cols} className="px-4 py-12 text-center text-slate-500">
                   {debounced ? 'No participants match your search.' : 'No participants yet. Add one or import your sheet.'}
                 </td>
               </tr>
@@ -161,6 +165,21 @@ function ParticipantsDirectory() {
                 <td className="px-4 py-3 font-medium">{p.name}</td>
                 <td className="px-4 py-3 text-slate-600">{p.email}</td>
                 <td className="px-4 py-3 text-slate-600">{p.mobile ?? '—'}</td>
+                {isTrainer && (
+                  <td className="px-4 py-3">
+                    {p.batches?.length ? (
+                      <div className="flex flex-wrap gap-1">
+                        {p.batches.map((b) => (
+                          <span key={b.id} className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+                            {b.title}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                )}
                 <td className="px-4 py-3">
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
@@ -202,6 +221,7 @@ function ParticipantsDirectory() {
         <ParticipantForm
           key={editing?.id ?? 'new'}
           participant={editing}
+          classes={isTrainer ? classes : null}
           onCancel={() => setEditing(undefined)}
           onSaved={(p) => {
             setToast(editing ? `Saved ${p.name}` : `Added ${p.name}`);
@@ -213,6 +233,7 @@ function ParticipantsDirectory() {
 
       <Modal open={importOpen} title="Import participants from a sheet" onClose={() => setImportOpen(false)} wide>
         <ImportWizard
+          classes={isTrainer ? classes : null}
           onClose={() => setImportOpen(false)}
           onImported={(msg) => {
             setToast(msg);
