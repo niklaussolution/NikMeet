@@ -1,5 +1,20 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 // Field-level format checks (email/mobile) are done by normalize.ts so the
 // form and the importer share one rule set; DTOs only guard shape and size.
@@ -70,6 +85,11 @@ export class ListParticipantsQuery {
   @IsIn(['active', 'inactive', 'all'])
   status?: 'active' | 'inactive' | 'all' = 'active';
 
+  /** Only people in this class, or 'none' for people in no class. */
+  @IsOptional()
+  @Matches(/^(none|[0-9a-fA-F-]{36})$/, { message: 'classId must be a class id or "none"' })
+  classId?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -116,4 +136,17 @@ export class ImportCommitDto {
   @IsOptional()
   @IsUUID()
   seriesId?: string;
+}
+
+/** Put many participants in a class at once; seriesId null (or left out) takes them out of every class. */
+export class AssignClassDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(1000)
+  @IsUUID('all', { each: true })
+  participantIds: string[];
+
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string | null;
 }

@@ -2,22 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { useSessionUser } from '@/components/AppShell';
 
 export interface ClassOption {
   id: string;
   title: string;
+  isActive: boolean;
+  /** Whose class it is (shown to admins); null for a class still on the admin side. */
+  trainer: string | null;
 }
 
-/** A trainer's running classes, to put students in. Empty for admins (they have no classes). */
-export function useOpenClasses(): { isTrainer: boolean; classes: ClassOption[] } {
-  const isTrainer = useSessionUser()?.role === 'TRAINER';
-  const [classes, setClasses] = useState<ClassOption[]>([]);
+export const classLabel = (c: { title: string; trainer?: string | null }) => (c.trainer ? `${c.title} · ${c.trainer}` : c.title);
+
+/**
+ * Classes to put people in and to filter by: a trainer's own classes, or every
+ * trainer's classes for an admin. `open` leaves out stopped classes.
+ */
+export function useClassOptions(): { all: ClassOption[]; open: ClassOption[]; reload: () => void } {
+  const [all, setAll] = useState<ClassOption[]>([]);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!isTrainer) return;
-    api<{ id: string; title: string; isActive: boolean }[]>('/series')
-      .then((all) => setClasses(all.filter((c) => c.isActive).map(({ id, title }) => ({ id, title }))))
-      .catch(() => setClasses([]));
-  }, [isTrainer]);
-  return { isTrainer, classes };
+    api<ClassOption[]>('/participants/classes')
+      .then(setAll)
+      .catch(() => setAll([]));
+  }, [tick]);
+  return { all, open: all.filter((c) => c.isActive), reload: () => setTick((t) => t + 1) };
 }

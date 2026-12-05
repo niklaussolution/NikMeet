@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { MeetingStatus, Prisma } from '@prisma/client';
 
 /**
@@ -30,12 +29,4 @@ export async function placeInClass(tx: Prisma.TransactionClient, trainerId: stri
       skipDuplicates: true,
     });
   }
-}
-
-/** The class must be the trainer's own and still running. */
-export async function assertOpenClass(db: Prisma.TransactionClient, trainerId: string, seriesId: string) {
-  const s = await db.meetingSeries.findFirst({ where: { id: seriesId, hostId: trainerId }, select: { isActive: true, title: true } });
-  if (!s) throw new BadRequestException('Class not found. Refresh and try again.');
-  if (!s.isActive) throw new BadRequestException(`"${s.title}" has been stopped. Choose an active class.`);
-  return s;
 }

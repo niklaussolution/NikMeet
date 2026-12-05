@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { api, apiUpload } from '@/lib/api';
 import { Button, inputClass } from '@/components/ui';
-import type { ClassOption } from '@/components/useClasses';
+import { classLabel, type ClassOption } from '@/components/useClasses';
 
 type RowStatus = 'new' | 'update' | 'unchanged' | 'invalid' | 'duplicate';
 
@@ -220,14 +220,14 @@ export function ImportWizard({ classes, onClose, onImported }: { classes?: Class
               </span>
             </label>
           )}
-          {classes && (
+          {classes && classes.length > 0 && (
             <label className="block text-sm">
               <span className="mb-1 block font-medium">Put everyone in a class (batch)</span>
               <select className={inputClass} value={classId} onChange={(e) => setClassId(e.target.value)}>
                 <option value="">No class</option>
                 {classes.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.title}
+                    {classLabel(c)}
                   </option>
                 ))}
               </select>

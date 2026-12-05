@@ -6,7 +6,7 @@ import { Button, Modal, inputClass } from '@/components/ui';
 import { api, Participant } from '@/lib/api';
 import { ParticipantForm } from './ParticipantForm';
 import { ImportWizard } from './ImportWizard';
-import { useOpenClasses } from '@/components/useClasses';
+import { classLabel, useClassOptions } from '@/components/useClasses';
 
 type StatusFilter = 'active' | 'inactive' | 'all';
 
@@ -39,14 +39,21 @@ function ParticipantsDirectory() {
   const [editing, setEditing] = useState<Participant | null | undefined>(undefined); // undefined = closed, null = new
   const [importOpen, setImportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const { isTrainer, classes } = useOpenClasses();
-  const cols = isTrainer ? 6 : 5;
+  const classes = useClassOptions();
+  const [classFilter, setClassFilter] = useState(''); // '' all, 'none', or a class id
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [bulkClass, setBulkClass] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const cols = 7;
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 300);
     return () => clearTimeout(t);
   }, [query]);
-  useEffect(() => setPage(1), [debounced, status]);
+  useEffect(() => {
+    setPage(1);
+    setTicked(new Set());
+  }, [debounced, status, classFilter]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,13 +65,51 @@ function ParticipantsDirectory() {
         pageSize: String(PAGE_SIZE),
       });
       if (debounced.trim()) params.set('q', debounced.trim());
+      if (classFilter) params.set('classId', classFilter);
       setData(await api<ListResponse>(`/participants?${params}`));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load participants');
     } finally {
       setLoading(false);
     }
-  }, [debounced, status, page]);
+  }, [debounced, status, page, classFilter]);
+
+  const pageIds = data?.items.map((p) => p.id) ?? [];
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => ticked.has(id));
+  function tick(id: string, on: boolean) {
+    setTicked((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Puts the ticked people in the chosen class, or (empty choice) out of every class. */
+  async function assignTicked(remove: boolean) {
+    const target = classes.open.find((c) => c.id === bulkClass);
+    const n = ticked.size;
+    if (!remove && !target) return;
+    const what = remove
+      ? `Take ${n} ${n === 1 ? 'person' : 'people'} out of their classes?`
+      : `Put ${n} ${n === 1 ? 'person' : 'people'} in "${classLabel(target!)}"?`;
+    if (!confirm(`${what} Their upcoming sessions are updated; past attendance is kept.`)) return;
+    setBulkBusy(true);
+    try {
+      const r = await api<{ assigned: number }>('/participants/assign', {
+        method: 'POST',
+        body: JSON.stringify({ participantIds: [...ticked], seriesId: remove ? null : bulkClass }),
+      });
+      setToast(remove ? `${r.assigned} taken out of their classes` : `${r.assigned} put in ${target!.title}`);
+      setTicked(new Set());
+      setBulkClass('');
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not assign the class.');
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   useEffect(() => {
     load();
@@ -124,16 +169,69 @@ function ParticipantsDirectory() {
             </button>
           ))}
         </div>
+        <select
+          className={`${inputClass} w-auto min-w-48 bg-white`}
+          value={classFilter}
+          onChange={(e) => setClassFilter(e.target.value)}
+          aria-label="Filter by class"
+        >
+          <option value="">All classes</option>
+          <option value="none">Not in any class</option>
+          {classes.all.map((c) => (
+            <option key={c.id} value={c.id}>
+              {classLabel(c)}
+              {c.isActive ? '' : ' (stopped)'}
+            </option>
+          ))}
+        </select>
       </div>
+
+      {ticked.size > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 text-sm">
+          <span className="font-medium">{ticked.size} selected</span>
+          <button type="button" onClick={() => setTicked(new Set())} className="text-slate-500 hover:underline">
+            Clear
+          </button>
+          <span className="flex-1" />
+          <select
+            className={`${inputClass} w-auto min-w-48 bg-white`}
+            value={bulkClass}
+            onChange={(e) => setBulkClass(e.target.value)}
+            aria-label="Class to put the selected people in"
+          >
+            <option value="">Choose class…</option>
+            {classes.open.map((c) => (
+              <option key={c.id} value={c.id}>
+                {classLabel(c)}
+              </option>
+            ))}
+          </select>
+          <Button onClick={() => assignTicked(false)} disabled={bulkBusy || !bulkClass}>
+            {bulkBusy ? 'Saving…' : 'Assign to class'}
+          </Button>
+          <Button variant="secondary" onClick={() => assignTicked(true)} disabled={bulkBusy}>
+            Remove from class
+          </Button>
+        </div>
+      )}
 
       <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
+              <th className="w-10 px-4 py-3">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-brand-600"
+                  checked={allOnPage}
+                  onChange={(e) => pageIds.forEach((id) => tick(id, e.target.checked))}
+                  aria-label="Select everyone on this page"
+                />
+              </th>
               <th className="px-4 py-3 font-medium">Name</th>
               <th className="px-4 py-3 font-medium">Email</th>
               <th className="px-4 py-3 font-medium">Mobile</th>
-              {isTrainer && <th className="px-4 py-3 font-medium">Batch</th>}
+              <th className="px-4 py-3 font-medium">Batch</th>
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3" />
             </tr>
@@ -156,30 +254,37 @@ function ParticipantsDirectory() {
             {!error && data && data.items.length === 0 && (
               <tr>
                 <td colSpan={cols} className="px-4 py-12 text-center text-slate-500">
-                  {debounced ? 'No participants match your search.' : 'No participants yet. Add one or import your sheet.'}
+                  {debounced || classFilter ? 'No participants match your search or filter.' : 'No participants yet. Add one or import your sheet.'}
                 </td>
               </tr>
             )}
             {data?.items.map((p) => (
               <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                <td className="px-4 py-3">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-brand-600"
+                    checked={ticked.has(p.id)}
+                    onChange={(e) => tick(p.id, e.target.checked)}
+                    aria-label={`Select ${p.name}`}
+                  />
+                </td>
                 <td className="px-4 py-3 font-medium">{p.name}</td>
                 <td className="px-4 py-3 text-slate-600">{p.email}</td>
                 <td className="px-4 py-3 text-slate-600">{p.mobile ?? '—'}</td>
-                {isTrainer && (
-                  <td className="px-4 py-3">
-                    {p.batches?.length ? (
-                      <div className="flex flex-wrap gap-1">
-                        {p.batches.map((b) => (
-                          <span key={b.id} className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
-                            {b.title}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-                )}
+                <td className="px-4 py-3">
+                  {p.batches?.length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {p.batches.map((b) => (
+                        <span key={b.id} className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+                          {classLabel(b)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
@@ -221,7 +326,7 @@ function ParticipantsDirectory() {
         <ParticipantForm
           key={editing?.id ?? 'new'}
           participant={editing}
-          classes={isTrainer ? classes : null}
+          classes={classes.open}
           onCancel={() => setEditing(undefined)}
           onSaved={(p) => {
             setToast(editing ? `Saved ${p.name}` : `Added ${p.name}`);
@@ -233,7 +338,7 @@ function ParticipantsDirectory() {
 
       <Modal open={importOpen} title="Import participants from a sheet" onClose={() => setImportOpen(false)} wide>
         <ImportWizard
-          classes={isTrainer ? classes : null}
+          classes={classes.open}
           onClose={() => setImportOpen(false)}
           onImported={(msg) => {
             setToast(msg);

@@ -63,6 +63,6 @@ export interface Participant {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  /** Classes (batches) this person is in; trainers only. */
-  batches?: { id: string; title: string }[];
+  /** Classes (batches) this person is in; for admins also whose class it is. */
+  batches?: { id: string; title: string; trainer?: string | null }[];
 }

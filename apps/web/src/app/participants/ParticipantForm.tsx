@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { api, ApiError, Participant } from '@/lib/api';
 import { Button, Field, inputClass } from '@/components/ui';
-import type { ClassOption } from '@/components/useClasses';
+import { classLabel, type ClassOption } from '@/components/useClasses';
 
 interface Props {
   participant?: Participant | null;
-  /** Trainers: their classes, to choose this person's batch. */
+  /** Running classes to choose this person's batch from (a trainer's own, or all for an admin). */
   classes?: ClassOption[] | null;
   onSaved: (p: Participant) => void;
   onCancel: () => void;
@@ -58,11 +58,8 @@ export function ParticipantForm({ participant, classes, onSaved, onCancel }: Pro
       <Field label="Mobile number" error={errors.mobile} hint="Optional. 10–15 digits, e.g. 9876543210 or +919876543210.">
         <input type="tel" className={inputClass} value={mobile} onChange={(e) => setMobile(e.target.value)} />
       </Field>
-      {classes && (
-        <Field
-          label="Class (batch)"
-          hint={classes.length ? 'The class this person joins. Their upcoming sessions are updated.' : 'Create a class first to put people in it.'}
-        >
+      {classes && (classes.length > 0 || !!participant?.batches?.length) && (
+        <Field label="Class (batch)" hint="The class this person joins. Their upcoming sessions are updated; past attendance is kept.">
           <select className={inputClass} value={classId} onChange={(e) => setClassId(e.target.value)}>
             <option value="">No class</option>
             {/* Keep a stopped class visible if the person is still in it. */}
@@ -70,12 +67,12 @@ export function ParticipantForm({ participant, classes, onSaved, onCancel }: Pro
               ?.filter((b) => !classes.some((c) => c.id === b.id))
               .map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.title} (stopped)
+                  {classLabel(b)} (stopped)
                 </option>
               ))}
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.title}
+                {classLabel(c)}
               </option>
             ))}
           </select>

@@ -2,10 +2,11 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionUser, scopeOf } from '../auth/auth.service';
+import { MeetingStatus } from '@prisma/client';
 import { CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, MAX_IMPORT_ROWS, UpdateParticipantDto } from './participants.dto';
 import { FieldErrors, normalizeEmail, normalizeMobile, normalizeName, validateParticipantFields } from './normalize';
 import { RawSheetRow } from './sheet-parser';
-import { assertOpenClass, placeInClass } from '../meetings/batch';
+import { placeInClass } from '../meetings/batch';
 
 export type PreviewStatus = 'new' | 'update' | 'unchanged' | 'invalid' | 'duplicate';
 
@@ -43,7 +44,14 @@ const participantSelect = {
 type SelectedParticipant = Prisma.ParticipantGetPayload<{ select: typeof participantSelect }>;
 
 /** Shapes a participant for the API: the classes they are in are their "batches". */
-const shape = ({ seriesInvites, ...p }: SelectedParticipant) => ({ ...p, batches: seriesInvites.map((i) => i.series) });
+const shape = ({ seriesInvites, ...p }: SelectedParticipant) => ({ ...p, batches: seriesInvites.map((i): Batch => ({ ...i.series, trainer: null })) });
+
+/** A class a person is in; for admins also whose class it is. */
+interface Batch {
+  id: string;
+  title: string;
+  trainer: string | null;
+}
 
 /**
  * Participant lists. Each account works only with its own list: admins share
@@ -59,6 +67,20 @@ export class ParticipantsService {
     const where: Prisma.ParticipantWhereInput = { scope };
     if (query.status === 'active') where.isActive = true;
     if (query.status === 'inactive') where.isActive = false;
+    if (query.classId) {
+      const none = query.classId === 'none';
+      if (scope !== 'admin') {
+        where.seriesInvites = none ? { none: {} } : { some: { seriesId: query.classId } };
+      } else {
+        // Admin people are in trainers' classes through their copies (same email) in the trainer's list.
+        const inClass = await this.prisma.participant.findMany({
+          where: { seriesInvites: none ? { some: {} } : { some: { seriesId: query.classId } } },
+          select: { email: true },
+          distinct: ['email'],
+        });
+        where.email = none ? { notIn: inClass.map((e) => e.email) } : { in: inClass.map((e) => e.email) };
+      }
+    }
     const q = query.q?.trim();
     if (q) {
       where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q.toLowerCase() } }];
@@ -89,7 +111,7 @@ export class ParticipantsService {
       return typeof c === 'object' && c ? (c._all ?? 0) : 0;
     };
     return {
-      items: items.map(shape),
+      items: await this.withBatches(items, scope),
       total,
       page,
       pageSize,
@@ -103,14 +125,94 @@ export class ParticipantsService {
       select: participantSelect,
     });
     if (!p) throw new NotFoundException('Participant not found');
-    return shape(p);
+    return (await this.withBatches([p], scope))[0];
   }
 
-  /** Only trainers have classes; checks the class before anything is written. */
+  /** Trainers see their own classes; the admin list is matched to trainers' classes by email. */
+  private async withBatches(items: SelectedParticipant[], scope: string) {
+    if (scope !== 'admin') return items.map(shape);
+    const invites = await this.prisma.seriesInvitee.findMany({
+      where: { participant: { email: { in: items.map((i) => i.email) } } },
+      select: { participant: { select: { email: true } }, series: { select: { id: true, title: true, host: { select: { name: true, role: true } } } } },
+      orderBy: { series: { title: 'asc' } },
+    });
+    const byEmail = new Map<string, Batch[]>();
+    for (const i of invites) {
+      const list = byEmail.get(i.participant.email) ?? [];
+      if (!list.some((b) => b.id === i.series.id))
+        list.push({ id: i.series.id, title: i.series.title, trainer: i.series.host.role === 'TRAINER' ? i.series.host.name : null });
+      byEmail.set(i.participant.email, list);
+    }
+    return items.map(({ seriesInvites: _own, ...p }) => ({ ...p, batches: byEmail.get(p.email) ?? [] }));
+  }
+
+  /** Classes to choose from: a trainer's own, or every class for an admin. */
+  async classes(actor: SessionUser) {
+    const list = await this.prisma.meetingSeries.findMany({
+      where: actor.role === 'TRAINER' ? { hostId: actor.id } : {},
+      select: { id: true, title: true, isActive: true, host: { select: { name: true, role: true } } },
+      orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
+    });
+    return list.map((s) => ({ id: s.id, title: s.title, isActive: s.isActive, trainer: s.host.role === 'TRAINER' ? s.host.name : null }));
+  }
+
+  /** Checks the class before anything is written: a trainer's own, or any class for an admin; it must be running. */
   private async checkClass(seriesId: string | null | undefined, actor: SessionUser) {
-    if (seriesId === undefined) return;
-    if (actor.role !== 'TRAINER') throw new BadRequestException('Only trainers put participants in classes.');
-    if (seriesId) await assertOpenClass(this.prisma, actor.id, seriesId);
+    if (!seriesId) return;
+    const s = await this.prisma.meetingSeries.findFirst({
+      where: { id: seriesId, ...(actor.role === 'TRAINER' ? { hostId: actor.id } : {}) },
+      select: { isActive: true, title: true },
+    });
+    if (!s) throw new BadRequestException('Class not found. Refresh and try again.');
+    if (!s.isActive) throw new BadRequestException(`"${s.title}" has been stopped. Choose an active class.`);
+  }
+
+  /**
+   * Puts the actor's participants in a class, or out of every class (null).
+   * Trainer: their own class (one class per student). Admin: any class; for a
+   * trainer's class the people are copied into that trainer's list (matched by
+   * email, like assigning an old class) and the copies join the class.
+   */
+  private async inClass(tx: Prisma.TransactionClient, ids: string[], seriesId: string | null, actor: SessionUser) {
+    if (!ids.length) return 0;
+    if (actor.role === 'TRAINER') {
+      await placeInClass(tx, actor.id, ids, seriesId);
+      return ids.length;
+    }
+    const people = await tx.participant.findMany({ where: { id: { in: ids }, scope: 'admin' }, select: { id: true, name: true, email: true, mobile: true } });
+    const emails = people.map((p) => p.email);
+    if (!seriesId) {
+      const all = (await tx.participant.findMany({ where: { email: { in: emails } }, select: { id: true } })).map((p) => p.id);
+      await tx.seriesInvitee.deleteMany({ where: { participantId: { in: all } } });
+      await tx.meetingInvitee.deleteMany({
+        where: { participantId: { in: all }, meeting: { seriesId: { not: null }, status: MeetingStatus.SCHEDULED, scheduledStart: { gt: new Date() } } },
+      });
+      return people.length;
+    }
+    const s = await tx.meetingSeries.findUniqueOrThrow({ where: { id: seriesId }, select: { hostId: true, host: { select: { role: true } } } });
+    let target = people.map((p) => p.id);
+    if (s.host.role === 'TRAINER') {
+      await tx.participant.createMany({
+        data: people.map((p) => ({ name: p.name, email: p.email, mobile: p.mobile, createdById: actor.id, scope: s.hostId, trainerId: s.hostId })),
+        skipDuplicates: true,
+      });
+      await tx.participant.updateMany({ where: { scope: s.hostId, email: { in: emails }, isActive: false }, data: { isActive: true } });
+      target = (await tx.participant.findMany({ where: { scope: s.hostId, email: { in: emails } }, select: { id: true } })).map((p) => p.id);
+    }
+    await placeInClass(tx, s.hostId, target, seriesId);
+    return people.length;
+  }
+
+  /** Bulk: put the selected people in a class (or out of every class). */
+  async assign(participantIds: string[], seriesId: string | null, actor: SessionUser) {
+    await this.checkClass(seriesId, actor);
+    const ids = (await this.prisma.participant.findMany({ where: { id: { in: participantIds }, scope: scopeOf(actor) }, select: { id: true } })).map(
+      (p) => p.id,
+    );
+    if (!ids.length) throw new BadRequestException('None of the selected participants were found. Refresh and try again.');
+    const assigned = await this.prisma.$transaction((tx) => this.inClass(tx, ids, seriesId, actor), { timeout: 60_000 });
+    await this.audit(actor, 'participant.assign-class', null, { seriesId, count: assigned });
+    return { assigned };
   }
 
   private clean(dto: { name?: string; email?: string; mobile?: string }) {
@@ -141,7 +243,7 @@ export class ParticipantsService {
           },
           select: { id: true },
         });
-        if (dto.seriesId) await placeInClass(tx, actor.id, [c.id], dto.seriesId);
+        if (dto.seriesId) await this.inClass(tx, [c.id], dto.seriesId, actor);
         return c;
       });
       const p = await this.get(created.id, scopeOf(actor));
@@ -170,7 +272,7 @@ export class ParticipantsService {
             isActive: dto.isActive,
           },
         });
-        if (dto.seriesId !== undefined) await placeInClass(tx, actor.id, [id], dto.seriesId);
+        if (dto.seriesId !== undefined) await this.inClass(tx, [id], dto.seriesId, actor);
       });
       await this.audit(actor, 'participant.update', id, { changes: dto });
       return this.get(id, scopeOf(actor));
@@ -299,8 +401,7 @@ export class ParticipantsService {
           const ids = (await tx.participant.findMany({ where: { scope: scopeOf(actor), email: { in: valid.map((v) => v.email) } }, select: { id: true } })).map(
             (p) => p.id,
           );
-          await placeInClass(tx, actor.id, ids, dto.seriesId);
-          placed = ids.length;
+          placed = await this.inClass(tx, ids, dto.seriesId, actor);
         }
         return { created: created.count, updated, unchanged, skippedExisting, placed };
       },

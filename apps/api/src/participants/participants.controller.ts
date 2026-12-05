@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import { scopeOf, type SessionUser } from '../auth/auth.service';
-import { CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
+import { AssignClassDto, CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
 import { ParticipantsService } from './participants.service';
 import { parseParticipantSheet } from './sheet-parser';
 
@@ -32,6 +32,18 @@ export class ParticipantsController {
   @Get()
   list(@Query() query: ListParticipantsQuery, @CurrentUser() user: SessionUser) {
     return this.participants.list(query, scopeOf(user));
+  }
+
+  /** Classes to put people in (and to filter by). Declared before ':id'. */
+  @Get('classes')
+  classes(@CurrentUser() user: SessionUser) {
+    return this.participants.classes(user);
+  }
+
+  @Post('assign')
+  @HttpCode(200)
+  assign(@Body() dto: AssignClassDto, @CurrentUser() user: SessionUser) {
+    return this.participants.assign(dto.participantIds, dto.seriesId ?? null, user);
   }
 
   @Get(':id')
