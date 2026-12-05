@@ -61,6 +61,9 @@ function toLeaveReason(r?: DisconnectReason): LeaveReason {
 const ROOM_OPTIONS: RoomOptions = {
   // Keep receiving video when the page is in the background: the mini window shows it.
   adaptiveStream: { pauseVideoInBackground: false },
+  // LiveKit would hang up when the phone puts Chrome in the background
+  // (mini window, Home button). StayConnected only hangs up when the tab closes.
+  disconnectOnPageLeave: false,
   dynacast: true,
   // Phones cap their upload so a weak mobile connection is not flooded.
   publishDefaults: IS_PHONE
@@ -209,6 +212,38 @@ function UnlockAudio() {
     return () => {
       document.removeEventListener('pointerdown', unlock, true);
       document.removeEventListener('keydown', unlock, true);
+    };
+  }, [room]);
+  return null;
+}
+
+/**
+ * Keeps the call going while Chrome is in the background on a phone.
+ * LiveKit hangs up on the browser's "freeze" signal (sent when the app is
+ * left) even with disconnectOnPageLeave off, so that signal is stopped here.
+ * The call only ends when the page is really closed, or with Leave.
+ */
+function StayConnected() {
+  const room = useRoomContext();
+  useEffect(() => {
+    const leave = (room as unknown as { onPageLeave?: EventListener }).onPageLeave;
+    const unhook = () => leave && window.removeEventListener('freeze', leave);
+    unhook();
+    room.on(RoomEvent.Connected, unhook);
+    room.on(RoomEvent.Reconnected, unhook);
+    // Backup: our listener runs first and stops LiveKit's from seeing it.
+    const block = (e: Event) => e.stopImmediatePropagation();
+    window.addEventListener('freeze', block, true);
+    // Tab really closed (not just hidden or kept in the back/forward cache).
+    const onHide = (e: PageTransitionEvent) => {
+      if (!e.persisted) void room.disconnect();
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      room.off(RoomEvent.Connected, unhook);
+      room.off(RoomEvent.Reconnected, unhook);
+      window.removeEventListener('freeze', block, true);
+      window.removeEventListener('pagehide', onHide);
     };
   }, [room]);
   return null;
@@ -447,6 +482,7 @@ function RoomLayout({
         <DeviceErrors notify={notify} />
         <UnlockAudio />
         <LeaveWarning />
+        <StayConnected />
         <BackGuard />
         <div
           className={immersive ? floating('top') : undefined}
