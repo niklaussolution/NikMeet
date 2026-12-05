@@ -435,6 +435,8 @@ interface Pip {
   supported: boolean;
   active: boolean;
   enter: () => void;
+  /** Opens the mini window without any message; false if the browser refused. */
+  tryEnter: () => Promise<boolean>;
   /** Whose video the mini window (and the phone full screen view) shows. */
   current: TrackReferenceOrPlaceholder | undefined;
 }
@@ -442,6 +444,7 @@ const PipContext = createContext<Pip>({
   supported: false,
   active: false,
   enter: () => {},
+  tryEnter: async () => false,
   current: undefined,
 });
 export const usePip = () => useContext(PipContext);
@@ -577,7 +580,19 @@ export function PipProvider({ title, notify, children }: { title: string; notify
     videoRef.current?.setAttribute('autopictureinpicture', '');
   }, []);
 
-  const value = useMemo(() => ({ supported, active, enter, current: pick }), [supported, active, enter, pick]);
+  const tryEnter = useCallback(async () => {
+    const el = videoRef.current;
+    if (!el || !(document as PipDoc).pictureInPictureEnabled || !el.srcObject) return false;
+    if (document.pictureInPictureElement === el) return true;
+    try {
+      await el.requestPictureInPicture();
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const value = useMemo(() => ({ supported, active, enter, tryEnter, current: pick }), [supported, active, enter, tryEnter, pick]);
   const isScreen = pick?.source === Track.Source.ScreenShare;
   return (
     <PipContext.Provider value={value}>

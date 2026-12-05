@@ -26,7 +26,18 @@ import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
 import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
-import { FullscreenButton, FullscreenProvider, FullscreenTip, ImmersiveStage, MiniWindowButton, PinProvider, PipProvider, Stage, useFullscreen } from './Stage';
+import {
+  FullscreenButton,
+  FullscreenProvider,
+  FullscreenTip,
+  ImmersiveStage,
+  MiniWindowButton,
+  PinProvider,
+  PipProvider,
+  Stage,
+  useFullscreen,
+  usePip,
+} from './Stage';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -216,6 +227,80 @@ function LeaveWarning() {
   return null;
 }
 
+/**
+ * The phone's Back button must not drop the person out of the class.
+ * An extra history entry (same address) is kept on top while in the room;
+ * Back only removes it, and we put it back. Then the meeting goes into the
+ * mini window if the browser allows it, otherwise a small sheet asks:
+ * stay, mini window, or leave. Only the Leave button really leaves.
+ */
+function BackGuard() {
+  const pip = usePip();
+  const room = useRoomContext();
+  const [asking, setAsking] = useState(false);
+  const tryEnter = useRef(pip.tryEnter);
+  tryEnter.current = pip.tryEnter;
+
+  useEffect(() => {
+    const trap = () => window.history.pushState({ nmTrap: true }, '', window.location.href);
+    if (!window.history.state?.nmTrap) trap();
+    const onBack = () => {
+      if (window.history.state?.nmTrap) return; // moved forward onto our own entry
+      trap();
+      void tryEnter.current().then((ok) => {
+        if (!ok) setAsking(true);
+      });
+    };
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, []);
+
+  if (!asking) return null;
+  const btn = 'w-full rounded-xl px-4 py-3 text-sm font-semibold';
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-3 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Leave the meeting?"
+    >
+      <div className="nm-pop w-full max-w-sm rounded-2xl bg-white p-4 text-ink shadow-2xl" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
+        <h2 className="text-base font-semibold">You are still in the meeting</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          {pip.supported
+            ? 'Open the mini window to keep watching while you use other apps. Your mic and camera stay as they are.'
+            : 'Stay in the meeting, or leave it.'}
+        </p>
+        <div className="mt-4 space-y-2">
+          {pip.supported && (
+            <button
+              className={`${btn} bg-brand-600 text-white`}
+              onClick={() => {
+                setAsking(false);
+                pip.enter();
+              }}
+            >
+              Open mini window
+            </button>
+          )}
+          <button className={`${btn} bg-slate-100`} onClick={() => setAsking(false)}>
+            Stay in the meeting
+          </button>
+          <button
+            className={`${btn} text-red-600 hover:bg-red-50`}
+            onClick={() => {
+              setAsking(false);
+              void room.disconnect();
+            }}
+          >
+            Leave meeting
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Stops the phone screen from sleeping during the class (where supported). */
 function KeepScreenAwake() {
   useEffect(() => {
@@ -362,6 +447,7 @@ function RoomLayout({
         <DeviceErrors notify={notify} />
         <UnlockAudio />
         <LeaveWarning />
+        <BackGuard />
         <div
           className={immersive ? floating('top') : undefined}
           style={immersive ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}
