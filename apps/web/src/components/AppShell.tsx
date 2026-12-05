@@ -17,9 +17,9 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: '/participants', label: 'Participants' },
     { href: '/trainers', label: 'Trainers' },
   ],
-  // Class sessions open under /meetings/<id>.
   TRAINER: [
-    { href: '/classes', label: 'Classes', also: ['/meetings'] },
+    { href: '/classes', label: 'Classes' },
+    { href: '/meetings', label: 'General meetings' },
     { href: '/participants', label: 'Participants' },
   ],
 };

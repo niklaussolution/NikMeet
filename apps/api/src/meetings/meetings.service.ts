@@ -103,6 +103,11 @@ export class MeetingsService {
   // ------------------------------------------------------- one-time meetings
 
   async createMeeting(dto: CreateMeetingDto, actor: SessionUser) {
+    // A trainer's one-off meeting is a general meeting: link only, no list, no attendance.
+    if (actor.role === 'TRAINER') {
+      dto.kind = 'GENERAL';
+      dto.participantIds = [];
+    }
     const now = Date.now();
     const start = dto.scheduledStart ? new Date(dto.scheduledStart) : new Date(now);
     if (dto.scheduledStart && start.getTime() < now - PAST_GRACE_MS) {
@@ -336,7 +341,7 @@ export class MeetingsService {
             ],
           };
     const where: Prisma.MeetingWhereInput = {
-      AND: [when, { host: this.ownedBy(user) }],
+      AND: [when, { host: this.ownedBy(user) }, ...(user.role === 'TRAINER' ? [{ seriesId: null }] : [])],
     };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.meeting.findMany({

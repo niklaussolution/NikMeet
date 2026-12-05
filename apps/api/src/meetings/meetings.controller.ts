@@ -10,12 +10,15 @@ import { JOIN_CODE_RE } from './join-code';
 export class MeetingsController {
   constructor(private readonly meetings: MeetingsService) {}
 
+  // Admins: their meetings. Trainers: their general meetings (class sessions are under /series).
   @Get()
+  @UserRoles('ADMIN', 'TRAINER')
   list(@Query() query: ListMeetingsQuery, @CurrentUser() user: SessionUser) {
     return this.meetings.listMeetings(query, user);
   }
 
   @Post()
+  @UserRoles('ADMIN', 'TRAINER')
   create(@Body() dto: CreateMeetingDto, @CurrentUser() user: SessionUser) {
     return this.meetings.createMeeting(dto, user);
   }
@@ -44,12 +47,6 @@ export class MeetingsController {
   @UserRoles('ADMIN', 'TRAINER')
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.deleteMeeting(id, user);
-  }
-
-  @Post(':id/move-students')
-  @HttpCode(200)
-  moveStudents(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveStudentsDto, @CurrentUser() user: SessionUser) {
-    return this.meetings.moveStudents(id, dto, user);
   }
 
   @Post(':id/regenerate-link')
@@ -96,6 +93,12 @@ export class SeriesController {
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.deleteSeries(id, user);
+  }
+
+  @Post(':id/move-students')
+  @HttpCode(200)
+  moveStudents(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveStudentsDto, @CurrentUser() user: SessionUser) {
+    return this.meetings.moveStudents(id, dto, user);
   }
 
   @Post(':id/regenerate-link')

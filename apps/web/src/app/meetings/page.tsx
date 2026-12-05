@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { AppShell } from '@/components/AppShell';
+import { AppShell, useSessionUser } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { DeleteDialog, TrashButton, meetingDeleteCopy } from '@/components/DeleteDialog';
@@ -15,7 +15,7 @@ type Tab = 'upcoming' | 'past';
 
 export default function MeetingsPage() {
   return (
-    <AppShell>
+    <AppShell allow={['ADMIN', 'TRAINER']}>
       <Suspense>
         <Meetings />
       </Suspense>
@@ -28,13 +28,18 @@ function Meetings() {
   const params = useSearchParams();
   const tab: Tab = params.get('tab') === 'past' ? 'past' : 'upcoming';
   const setTab = (t: Tab) => router.replace(`/meetings?tab=${t}`);
+  const isTrainer = useSessionUser()?.role === 'TRAINER';
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Meetings</h1>
-          <p className="mt-1 text-sm text-slate-500">Create meetings and share their links. Recurring classes are run by trainers.</p>
+          <h1 className="text-2xl font-semibold">{isTrainer ? 'General meetings' : 'Meetings'}</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {isTrainer
+              ? 'Meetings outside your classes. Create one, then send its link to the people you want. No attendance is kept.'
+              : 'Create meetings and share their links. Recurring classes are run by trainers.'}
+          </p>
         </div>
         <Link href="/meetings/new">
           <Button>New meeting</Button>

@@ -177,11 +177,19 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
       metadata: { attendeeId: a.id, role: a.role, type: a.type },
       attributes: { role: a.role, type: a.type, attendeeId: a.id },
     });
+    // Attendance is only for people on the meeting's list; without a list (general meetings) there is none.
+    const listed = await this.prisma.meetingInvitee.count({ where: { meetingId: meeting.id } });
     return {
       serverUrl: this.livekit.publicUrl,
       token,
       identity: a.livekitIdentity,
-      meeting: { id: meeting.id, title: meeting.title, chatEnabled: meeting.chatEnabled, screenShareEnabled: meeting.screenShareEnabled },
+      meeting: {
+        id: meeting.id,
+        title: meeting.title,
+        chatEnabled: meeting.chatEnabled,
+        screenShareEnabled: meeting.screenShareEnabled,
+        hasAttendance: listed > 0,
+      },
       role: a.role,
     };
   }

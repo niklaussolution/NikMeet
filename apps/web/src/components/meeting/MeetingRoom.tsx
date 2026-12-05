@@ -120,7 +120,12 @@ export function MeetingRoom({
       >
         <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout title={title} shareCode={shareCode} canScreenShare={canScreenShare && screenShareSupported()} />
+          <RoomLayout
+            title={title}
+            shareCode={shareCode}
+            canScreenShare={canScreenShare && screenShareSupported()}
+            hasAttendance={grant.meeting.hasAttendance !== false}
+          />
         </LayoutContextProvider>
         <RoomAudioRenderer />
         {/* Phones may block sound until the person taps once. */}
@@ -244,9 +249,20 @@ interface ChatPopup {
   body: string;
 }
 
-function RoomLayout({ title, shareCode, canScreenShare }: { title: string; shareCode?: string; canScreenShare: boolean }) {
+function RoomLayout({
+  title,
+  shareCode,
+  canScreenShare,
+  hasAttendance,
+}: {
+  title: string;
+  shareCode?: string;
+  canScreenShare: boolean;
+  hasAttendance: boolean;
+}) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
+  const marksAttendance = staff && hasAttendance;
   const api = useRoomApi();
   const [panel, setPanel] = useState<Panel>(null);
   const panelRef = useRef(panel);
@@ -386,14 +402,14 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
               <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
                 <PeopleIcon />
               </BarButton>
-              {staff && (
+              {marksAttendance && (
                 <div className="hidden sm:block">
                   <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
                     <ClipboardIcon />
                   </BarButton>
                 </div>
               )}
-              <MoreMenu staff={staff} onAttendance={() => toggle('attendance')} />
+              <MoreMenu staff={marksAttendance} onAttendance={() => toggle('attendance')} />
               <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
                 <LeaveIcon />
                 <span className="nm-ctl-label">Leave</span>
@@ -401,7 +417,7 @@ function RoomLayout({ title, shareCode, canScreenShare }: { title: string; share
             </div>
           </div>
           {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
-          {panel === 'attendance' && staff && (
+          {panel === 'attendance' && marksAttendance && (
             <PanelShell title="Attendance" onClose={() => setPanel(null)}>
               <div className="flex-1 overflow-y-auto px-4 py-3">
                 <AttendanceSheet call={api.call} pollMs={5000} compact />

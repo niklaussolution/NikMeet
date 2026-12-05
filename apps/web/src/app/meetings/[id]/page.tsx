@@ -188,7 +188,8 @@ function MeetingView() {
 
       {m.description && <p className="mt-6 whitespace-pre-line text-slate-700">{m.description}</p>}
 
-      {(m.status === 'LIVE' || m.status === 'ENDED') && (
+      {/* General meetings without a list (e.g. a trainer's) keep no attendance. */}
+      {(m.status === 'LIVE' || m.status === 'ENDED') && !(m.kind === 'GENERAL' && m.invitees.length === 0) && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>

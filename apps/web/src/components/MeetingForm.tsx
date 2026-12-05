@@ -20,7 +20,7 @@ import {
 } from '@/lib/meetings';
 import { Button, Field, inputClass } from '@/components/ui';
 import { ParticipantPicker } from '@/components/ParticipantPicker';
-import { AddNewPeople } from '@/components/AddNewPeople';
+import { useSessionUser } from '@/components/AppShell';
 
 /** 'new': admin's one-off meeting. 'newClass': a trainer's recurring class. */
 type Mode = { type: 'new' } | { type: 'newClass' } | { type: 'editMeeting'; meeting: MeetingDetail } | { type: 'editSeries'; series: SeriesDetail };
@@ -48,7 +48,10 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const [when, setWhen] = useState<When>(series || mode.type === 'newClass' ? 'recurring' : 'scheduled');
   const [title, setTitle] = useState(meeting?.title ?? series?.title ?? '');
   const [description, setDescription] = useState(meeting?.description ?? series?.description ?? '');
-  const [kind, setKind] = useState<MeetingKind>(meeting?.kind ?? series?.kind ?? 'CLASS');
+  // Trainers: classes are always CLASS, their one-off meetings always GENERAL (link only, no attendance).
+  const isTrainer = useSessionUser()?.role === 'TRAINER';
+  const [kind, setKind] = useState<MeetingKind>(meeting?.kind ?? series?.kind ?? (mode.type === 'new' && isTrainer ? 'GENERAL' : 'CLASS'));
+  const showPeople = !(isTrainer && kind === 'GENERAL');
   const [start, setStart] = useState(meeting ? toLocalInput(meeting.scheduledStart) : toLocalInput(nextHalfHour()));
   const [duration, setDuration] = useState(initialDuration);
   const [days, setDays] = useState<number[]>(series?.daysOfWeek ?? [1, 2, 3, 4, 5]);
@@ -196,7 +199,7 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             />
           </Field>
         </div>
-        {isNew && (
+        {mode.type === 'new' && !isTrainer && (
           <Field label="Type">
             <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value as MeetingKind)}>
               <option value="CLASS">Class (students list)</option>
@@ -298,16 +301,21 @@ export function MeetingForm({ mode }: { mode: Mode }) {
         </div>
       </section>
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Expected participants</h2>
-        <p className="mb-3 text-sm text-slate-500">
-          People on this list get attendance. Anyone else who opens the link can ask to join as an unlisted guest, without attendance.
+      {showPeople && (
+        <section>
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{when === 'recurring' ? 'Students' : 'Expected participants'}</h2>
+          <p className="mb-3 text-sm text-slate-500">
+            People on this list get attendance. Anyone else who opens the link can ask to join as an unlisted guest, without attendance.
+          </p>
+          <ParticipantPicker value={people} onChange={setPeople} />
+        </section>
+      )}
+      {!showPeople && isNew && (
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+          After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance
+          for general meetings.
         </p>
-        <ParticipantPicker value={people} onChange={setPeople} />
-        <div className="mt-4">
-          <AddNewPeople onAdd={(added) => setPeople((cur) => [...cur, ...added.filter((p) => !cur.some((c) => c.id === p.id))])} />
-        </div>
-      </section>
+      )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Meeting settings</h2>

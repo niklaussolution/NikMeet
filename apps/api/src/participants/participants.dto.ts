@@ -102,12 +102,3 @@ export class ImportCommitDto {
   @IsBoolean()
   updateExisting: boolean;
 }
-
-/** Add people while building a class: new ones are created, known emails are reused. */
-export class AddManyDto {
-  @IsArray()
-  @ArrayMaxSize(500)
-  @ValidateNested({ each: true })
-  @Type(() => ImportRowDto)
-  rows: ImportRowDto[];
-}

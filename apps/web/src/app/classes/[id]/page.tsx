@@ -54,6 +54,10 @@ function ClassView() {
   if (error) return <p className="text-red-600">{error}</p>;
   if (!s) return <p className="text-slate-500">Loading…</p>;
 
+  // The trainer hosts every session: start (or rejoin) the live or next one from here.
+  const next = s.upcomingSessions[0];
+  const canStart = next && (next.status === 'LIVE' || new Date(next.scheduledStart).getTime() - Date.now() < 12 * 3600 * 1000);
+
   return (
     <div className="mx-auto max-w-4xl">
       <Link href="/classes" className="text-sm text-slate-500 hover:text-ink">
@@ -85,8 +89,13 @@ function ClassView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canStart && (
+            <Link href={`/meetings/${next.id}/live`}>
+              <Button>{next.status === 'LIVE' ? 'Rejoin as host' : `Start class (${formatTime(next.scheduledStart)})`}</Button>
+            </Link>
+          )}
           <Link href={`/classes/${s.id}/attendance`}>
-            <Button>Attendance register</Button>
+            <Button variant={canStart ? 'secondary' : 'primary'}>Attendance register</Button>
           </Link>
           {s.isActive && (
             <>
