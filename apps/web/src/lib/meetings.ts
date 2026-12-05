@@ -109,7 +109,7 @@ export function describeDays(days: number[]): string {
 }
 
 export function describeSeries(s: Pick<SeriesSummary, 'daysOfWeek' | 'startTimeLocal' | 'durationMinutes'>): string {
-  return `${describeDays(s.daysOfWeek)} · ${formatHm(s.startTimeLocal)} · ${formatDuration(s.durationMinutes)}`;
+  return `${describeDays(s.daysOfWeek)} · ${formatHm(s.startTimeLocal)} – ${formatHm(addMinutesHm(s.startTimeLocal, s.durationMinutes))}`;
 }
 
 /** Status label that also accounts for sessions that were never started. */
@@ -132,4 +132,48 @@ export function toLocalInput(d: Date | string): string {
 
 export function todayYmd(): string {
   return toLocalInput(new Date()).slice(0, 10);
+}
+
+/** "2026-12" for a "YYYY-MM-DD" date. */
+export function monthOf(ymd: string): string {
+  return ymd.slice(0, 7);
+}
+
+/** First and last day ("YYYY-MM-DD") of a "YYYY-MM" month. */
+export function monthRange(ym: string): { first: string; last: string } {
+  const [y, m] = ym.split('-').map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { first: `${ym}-01`, last: `${ym}-${String(days).padStart(2, '0')}` };
+}
+
+/** "2026-12" -> "December 2026" */
+export function monthLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+/** This month and the next `count - 1` months, as "YYYY-MM". */
+export function upcomingMonths(count = 12): string[] {
+  const d = new Date();
+  d.setDate(1);
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    d.setMonth(d.getMonth() + 1);
+  }
+  return out;
+}
+
+/** "10:00" + 90 -> "11:30" (wraps past midnight). */
+export function addMinutesHm(hm: string, minutes: number): string {
+  const [h, m] = hm.split(':').map(Number);
+  const t = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+/** Minutes from one "HH:mm" to a later one on the same day (negative if earlier). */
+export function minutesBetween(from: string, to: string): number {
+  const [fh, fm] = from.split(':').map(Number);
+  const [th, tm] = to.split(':').map(Number);
+  return th * 60 + tm - (fh * 60 + fm);
 }

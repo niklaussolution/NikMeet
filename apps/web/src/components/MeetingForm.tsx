@@ -3,7 +3,21 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { DAY_SHORT, MeetingDetail, MeetingKind, PersonRef, SeriesDetail, toLocalInput, todayYmd } from '@/lib/meetings';
+import {
+  DAY_SHORT,
+  MeetingDetail,
+  MeetingKind,
+  PersonRef,
+  SeriesDetail,
+  addMinutesHm,
+  minutesBetween,
+  monthLabel,
+  monthOf,
+  monthRange,
+  toLocalInput,
+  todayYmd,
+  upcomingMonths,
+} from '@/lib/meetings';
 import { Button, Field, inputClass } from '@/components/ui';
 import { ParticipantPicker } from '@/components/ParticipantPicker';
 
@@ -38,8 +52,10 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const [duration, setDuration] = useState(initialDuration);
   const [days, setDays] = useState<number[]>(series?.daysOfWeek ?? [1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState(series?.startTimeLocal ?? '10:00');
-  const [startDate, setStartDate] = useState(series?.startDate ?? todayYmd());
-  const [endDate, setEndDate] = useState(series?.endDate ?? '');
+  const [endTime, setEndTime] = useState(series ? addMinutesHm(series.startTimeLocal, series.durationMinutes) : '11:00');
+  // A class runs for one month. Old classes without an end keep '' (until stopped).
+  const initialMonth = series ? (series.endDate ? monthOf(series.endDate) : '') : monthOf(todayYmd());
+  const [month, setMonth] = useState(initialMonth);
   const [people, setPeople] = useState<PersonRef[]>(meeting?.invitees ?? series?.invitees ?? []);
   const [waitingRoom, setWaitingRoom] = useState(meeting?.waitingRoomEnabled ?? series?.waitingRoomEnabled ?? true);
   const [chat, setChat] = useState(meeting?.chatEnabled ?? series?.chatEnabled ?? true);
@@ -54,13 +70,15 @@ export function MeetingForm({ mode }: { mode: Mode }) {
     e.preventDefault();
     setError(null);
     if (when === 'recurring' && days.length === 0) return setError('Choose at least one day of the week.');
-    if (when === 'recurring' && endDate && endDate < startDate) return setError('The end date is before the start date.');
+    const classMinutes = minutesBetween(startTime, endTime);
+    if (when === 'recurring' && classMinutes < 5) return setError('The end time must be after the start time.');
+    if (when === 'recurring' && classMinutes > 600) return setError('A class can be at most 10 hours long.');
     setBusy(true);
 
     const common = {
       title,
       description,
-      durationMinutes: duration,
+      durationMinutes: when === 'recurring' ? classMinutes : duration,
       participantIds: people.map((p) => p.id),
       waitingRoomEnabled: waitingRoom,
       chatEnabled: chat,
@@ -74,7 +92,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             ...common,
             daysOfWeek: days,
             startTime,
-            endDate: endDate || null,
+            // Only when the month was changed: old classes without an end keep running.
+            ...(month !== initialMonth ? (month ? { startDate: monthRange(month).first, endDate: monthRange(month).last } : { endDate: null }) : {}),
           }),
         });
         router.push(`/classes/${mode.series.id}`);
@@ -95,8 +114,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             kind,
             daysOfWeek: days,
             startTime,
-            startDate,
-            endDate: endDate || undefined,
+            startDate: monthRange(month).first < todayYmd() ? todayYmd() : monthRange(month).first,
+            endDate: monthRange(month).last,
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           }),
         });
@@ -168,17 +187,19 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             </select>
           </Field>
         )}
-        <Field label="Duration">
-          <select className={inputClass} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-            {[...new Set([...DURATIONS, duration])]
-              .sort((a, b) => a - b)
-              .map((d) => (
-                <option key={d} value={d}>
-                  {d < 60 ? `${d} minutes` : `${d / 60} hour${d === 60 ? '' : 's'}`}
-                </option>
-              ))}
-          </select>
-        </Field>
+        {when !== 'recurring' && (
+          <Field label="Duration">
+            <select className={inputClass} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+              {[...new Set([...DURATIONS, duration])]
+                .sort((a, b) => a - b)
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {d < 60 ? `${d} minutes` : `${d / 60} hour${d === 60 ? '' : 's'}`}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
 
         {when === 'scheduled' && (
           <Field label="Starts at">
@@ -212,19 +233,24 @@ export function MeetingForm({ mode }: { mode: Mode }) {
                 </button>
               </div>
             </div>
-            <Field label="Class time">
-              <input type="time" className={inputClass} value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+            <Field label="Month" hint="Sessions are made on the chosen days of this month.">
+              <select className={inputClass} value={month} onChange={(e) => setMonth(e.target.value)} required={isNew}>
+                {initialMonth === '' && <option value="">Every month, until I stop the class</option>}
+                {[...new Set([...(initialMonth ? [initialMonth] : []), ...upcomingMonths(12)])].sort().map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
             </Field>
-            {isNew ? (
-              <Field label="First class on">
-                <input type="date" className={inputClass} value={startDate} min={todayYmd()} onChange={(e) => setStartDate(e.target.value)} required />
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start time">
+                <input type="time" className={inputClass} value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
               </Field>
-            ) : (
-              <div />
-            )}
-            <Field label="Last class on" hint="Optional. Leave empty to repeat until you stop the class.">
-              <input type="date" className={inputClass} value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
-            </Field>
+              <Field label="End time">
+                <input type="time" className={inputClass} value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+              </Field>
+            </div>
           </>
         )}
 

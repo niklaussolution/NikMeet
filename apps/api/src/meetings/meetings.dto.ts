@@ -183,6 +183,11 @@ export class UpdateSeriesDto extends MeetingSettingsDto {
   @Max(600)
   durationMinutes?: number;
 
+  /** First day of the class's month, when the month is changed. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'startDate must be YYYY-MM-DD' })
+  startDate?: string;
+
   /** Send null to remove the end date. */
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'endDate must be YYYY-MM-DD' })
@@ -194,6 +199,19 @@ export class UpdateSeriesDto extends MeetingSettingsDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   participantIds?: string[];
+}
+
+/** Move students from one class to another of the same trainer. */
+export class MoveStudentsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_INVITEES)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  participantIds: string[];
+
+  @IsUUID()
+  toSeriesId: string;
 }
 
 export class ListMeetingsQuery {

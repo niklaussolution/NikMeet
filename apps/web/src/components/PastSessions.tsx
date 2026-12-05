@@ -1,0 +1,156 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { api } from '@/lib/api';
+import { formatDate, formatTime } from '@/lib/meetings';
+
+type Status = 'PRESENT' | 'ABSENT' | 'UNMARKED';
+
+interface PastSession {
+  meeting: { id: string; scheduledStart: string; scheduledEnd: string; startedAt: string | null; endedAt: string | null };
+  summary: { total: number; present: number; absent: number; unmarked: number };
+  rows: {
+    participant: { id: string; name: string; email: string };
+    status: Status;
+    firstJoinedAt: string | null;
+    lastLeftAt: string | null;
+    minutes: number;
+  }[];
+}
+
+interface Page {
+  items: PastSession[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+const BADGE: Record<Status, { label: string; cls: string }> = {
+  PRESENT: { label: 'Present', cls: 'bg-emerald-50 text-emerald-700' },
+  ABSENT: { label: 'Absent', cls: 'bg-red-50 text-red-700' },
+  UNMARKED: { label: 'Not marked', cls: 'bg-slate-100 text-slate-500' },
+};
+
+/** Ended sessions of a class: when they ran, and each student's attendance and join times. */
+export function PastSessions({ seriesId }: { seriesId: string }) {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<Page | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api<Page>(`/series/${seriesId}/attendance/sessions?page=${page}`)
+      .then((d) => {
+        setData(d);
+        setOpen((cur) => cur ?? d.items[0]?.meeting.id ?? null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load sessions.'));
+  }, [seriesId, page]);
+  useEffect(load, [load]);
+
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!data) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (data.total === 0) return <p className="text-sm text-slate-500">No session has ended yet.</p>;
+
+  const pages = Math.ceil(data.total / data.pageSize);
+  return (
+    <div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {data.items.map(({ meeting: m, summary, rows }) => {
+          const isOpen = open === m.id;
+          const from = m.startedAt ?? m.scheduledStart;
+          const to = m.endedAt ?? m.scheduledEnd;
+          return (
+            <div key={m.id} className="border-b border-slate-100 last:border-0">
+              <button
+                type="button"
+                onClick={() => setOpen(isOpen ? null : m.id)}
+                aria-expanded={isOpen}
+                className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-slate-50"
+              >
+                <span className="w-4 text-slate-400">{isOpen ? '▾' : '▸'}</span>
+                <span className="font-medium">{formatDate(from)}</span>
+                <span className="text-slate-600">
+                  {formatTime(from)} – {formatTime(to)}
+                </span>
+                <span className="ml-auto flex gap-2 text-xs">
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">{summary.present} present</span>
+                  <span className="rounded-full bg-red-50 px-2 py-0.5 font-medium text-red-700">{summary.absent} absent</span>
+                  {summary.unmarked > 0 && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-500">{summary.unmarked} not marked</span>
+                  )}
+                </span>
+              </button>
+              {isOpen && (
+                <div className="border-t border-slate-100 bg-slate-50/50 px-4 pb-4 pt-2">
+                  {rows.length === 0 ? (
+                    <p className="py-3 text-sm text-slate-500">No students were on this session&apos;s list.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="text-xs uppercase tracking-wide text-slate-500">
+                          <tr>
+                            <th className="py-2 pr-3 font-medium">Student</th>
+                            <th className="py-2 pr-3 font-medium">Attendance</th>
+                            <th className="py-2 pr-3 font-medium">Joined</th>
+                            <th className="py-2 pr-3 font-medium">Left</th>
+                            <th className="py-2 font-medium">In class</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((r) => (
+                            <tr key={r.participant.id} className="border-t border-slate-100">
+                              <td className="py-2 pr-3">
+                                <div className="font-medium">{r.participant.name}</div>
+                                <div className="text-xs text-slate-500">{r.participant.email}</div>
+                              </td>
+                              <td className="py-2 pr-3">
+                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[r.status].cls}`}>{BADGE[r.status].label}</span>
+                              </td>
+                              <td className="py-2 pr-3 text-slate-600">{r.firstJoinedAt ? formatTime(r.firstJoinedAt) : '—'}</td>
+                              <td className="py-2 pr-3 text-slate-600">{r.lastLeftAt ? formatTime(r.lastLeftAt) : r.firstJoinedAt ? formatTime(to) : '—'}</td>
+                              <td className="py-2 text-slate-600">{r.firstJoinedAt ? `${r.minutes} min` : 'Did not join'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <Link href={`/meetings/${m.id}`} className="mt-2 inline-block text-sm font-medium text-brand-600 hover:underline">
+                    Open session →
+                  </Link>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {pages > 1 && (
+        <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
+          <span>
+            Page {data.page} of {pages} · {data.total} sessions
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => p - 1)}
+              className="rounded-lg border border-slate-300 px-3 py-1 disabled:opacity-40"
+            >
+              Newer
+            </button>
+            <button
+              type="button"
+              disabled={page >= pages}
+              onClick={() => setPage((p) => p + 1)}
+              className="rounded-lg border border-slate-300 px-3 py-1 disabled:opacity-40"
+            >
+              Older
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

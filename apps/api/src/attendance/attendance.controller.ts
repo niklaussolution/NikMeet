@@ -54,6 +54,12 @@ export class SeriesAttendanceController {
     return this.attendance.forSeries(id, q);
   }
 
+  @Get('sessions')
+  async sessions(@Param('id', ParseUUIDPipe) id: string, @Query('page') page: string | undefined, @CurrentUser() user: SessionUser) {
+    await this.attendance.assertSeriesOwner(id, user.id);
+    return this.attendance.pastSessions(id, Math.max(1, Math.min(1000, Number(page) || 1)));
+  }
+
   @Get('export.csv')
   @Header('Cache-Control', 'no-store')
   async csv(@Param('id', ParseUUIDPipe) id: string, @Query() q: RangeQuery, @CurrentUser() user: SessionUser, @Res() res: Response) {

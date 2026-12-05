@@ -266,6 +266,32 @@ export class AttendanceService {
     if (!ok) throw new NotFoundException('Class not found');
   }
 
+  /** Ended sessions of a class, newest first, each with its students' attendance and join times. */
+  async pastSessions(seriesId: string, page = 1) {
+    const pageSize = 10;
+    const where: Prisma.MeetingWhereInput = { seriesId, status: MeetingStatus.ENDED };
+    const [total, list] = await Promise.all([
+      this.prisma.meeting.count({ where }),
+      this.prisma.meeting.findMany({ where, orderBy: { scheduledStart: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true } }),
+    ]);
+    const items = [];
+    for (const { id } of list) {
+      const r = await this.forMeeting(id, null);
+      items.push({
+        meeting: r.meeting,
+        summary: r.summary,
+        rows: r.rows.map((row) => ({
+          participant: row.participant,
+          status: row.status,
+          firstJoinedAt: row.evidence.firstJoinedAt,
+          lastLeftAt: row.evidence.lastLeftAt,
+          minutes: row.evidence.minutes,
+        })),
+      });
+    }
+    return { items, total, page, pageSize };
+  }
+
   async forSeries(seriesId: string, range: { from?: string; to?: string }) {
     const s = await this.prisma.meetingSeries.findUnique({
       where: { id: seriesId },

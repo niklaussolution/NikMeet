@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
-import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MeetingsService } from './meetings.service';
 import { JOIN_CODE_RE } from './join-code';
 
@@ -44,6 +44,12 @@ export class MeetingsController {
   @UserRoles('ADMIN', 'TRAINER')
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.deleteMeeting(id, user);
+  }
+
+  @Post(':id/move-students')
+  @HttpCode(200)
+  moveStudents(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveStudentsDto, @CurrentUser() user: SessionUser) {
+    return this.meetings.moveStudents(id, dto, user);
   }
 
   @Post(':id/regenerate-link')

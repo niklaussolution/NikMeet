@@ -6,10 +6,11 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
-import { InviteeTable } from '@/components/InviteeTable';
+import { ClassStudents } from '@/components/ClassStudents';
+import { PastSessions } from '@/components/PastSessions';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
-import { describeSeries, formatDateTime, formatTime, SeriesDetail, statusInfo } from '@/lib/meetings';
+import { describeSeries, formatDateTime, formatTime, monthLabel, monthOf, SeriesDetail, statusInfo } from '@/lib/meetings';
 
 export default function ClassPage() {
   return (
@@ -29,6 +30,7 @@ function ClassView() {
   const [s, setS] = useState<SeriesDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<SeriesDetail>(`/series/${id}`)
@@ -74,8 +76,12 @@ function ClassView() {
           </div>
           <p className="mt-1 text-slate-600">{describeSeries(s)}</p>
           <p className="mt-0.5 text-sm text-slate-500">
-            From {s.startDate}
-            {s.endDate ? ` to ${s.endDate}` : ', no end date'} · {s.timezone} · Host {s.host.name}
+            {!s.endDate
+              ? `From ${s.startDate}, every month until stopped`
+              : monthOf(s.startDate) === monthOf(s.endDate)
+                ? monthLabel(monthOf(s.endDate))
+                : `${monthLabel(monthOf(s.startDate))} – ${monthLabel(monthOf(s.endDate))}`}{' '}
+            · {s.timezone} · Host {s.host.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -181,7 +187,20 @@ function ClassView() {
 
       <section className="mt-6">
         <h2 className="mb-3 font-semibold">Students · {s.invitees.length}</h2>
-        <InviteeTable people={s.invitees} />
+        {notice && <p className="mb-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+        <ClassStudents
+          seriesId={s.id}
+          people={s.invitees}
+          onMoved={(msg) => {
+            setNotice(msg);
+            load();
+          }}
+        />
+      </section>
+
+      <section className="mt-8">
+        <h2 className="mb-3 font-semibold">Ended sessions</h2>
+        <PastSessions seriesId={s.id} />
       </section>
     </div>
   );

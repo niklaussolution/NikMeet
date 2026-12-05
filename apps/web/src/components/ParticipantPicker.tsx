@@ -23,6 +23,8 @@ export function ParticipantPicker({ value, onChange }: { value: PersonRef[]; onC
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [addingAll, setAddingAll] = useState(false);
+  /** Ticked in the search results, not yet added. */
+  const [ticked, setTicked] = useState<Map<string, PersonRef>>(new Map());
   const selectedIds = useMemo(() => new Set(value.map((p) => p.id)), [value]);
 
   useEffect(() => {
@@ -43,6 +45,31 @@ export function ParticipantPicker({ value, onChange }: { value: PersonRef[]; onC
 
   const add = (p: PersonRef) => !selectedIds.has(p.id) && onChange([...value, { id: p.id, name: p.name, email: p.email }]);
   const remove = (id: string) => onChange(value.filter((p) => p.id !== id));
+
+  const open = results.filter((p) => !selectedIds.has(p.id));
+  const allTicked = open.length > 0 && open.every((p) => ticked.has(p.id));
+  function tick(p: PersonRef, on: boolean) {
+    setTicked((cur) => {
+      const next = new Map(cur);
+      if (on) next.set(p.id, { id: p.id, name: p.name, email: p.email });
+      else next.delete(p.id);
+      return next;
+    });
+  }
+  function tickAllShown(on: boolean) {
+    setTicked((cur) => {
+      const next = new Map(cur);
+      for (const p of open) {
+        if (on) next.set(p.id, { id: p.id, name: p.name, email: p.email });
+        else next.delete(p.id);
+      }
+      return next;
+    });
+  }
+  function addTicked() {
+    onChange([...value, ...[...ticked.values()].filter((p) => !selectedIds.has(p.id))]);
+    setTicked(new Map());
+  }
 
   /** Adds every active participant matching the current search (all pages). */
   async function addAllMatching() {
@@ -68,13 +95,7 @@ export function ParticipantPicker({ value, onChange }: { value: PersonRef[]; onC
     <div className="grid gap-4 md:grid-cols-2">
       <div className="rounded-xl border border-slate-200">
         <div className="border-b border-slate-200 p-3">
-          <input
-            type="search"
-            placeholder="Search participants"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className={inputClass}
-          />
+          <input type="search" placeholder="Search participants" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} />
           <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
             <span>{loading ? 'Searching…' : `${total} match${total === 1 ? '' : 'es'}`}</span>
             {total > 0 && (
@@ -84,12 +105,36 @@ export function ParticipantPicker({ value, onChange }: { value: PersonRef[]; onC
             )}
           </div>
         </div>
+        {open.length > 0 && (
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+              <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={allTicked} onChange={(e) => tickAllShown(e.target.checked)} />
+              Select all shown
+            </label>
+            <button
+              type="button"
+              onClick={addTicked}
+              disabled={ticked.size === 0}
+              className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:bg-slate-300"
+            >
+              Add selected participants{ticked.size ? ` (${ticked.size})` : ''}
+            </button>
+          </div>
+        )}
         <ul className="max-h-64 overflow-y-auto">
           {results.map((p) => {
             const picked = selectedIds.has(p.id);
             return (
               <li key={p.id} className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-2 last:border-0">
-                <div className="min-w-0">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 accent-brand-600"
+                  checked={picked || ticked.has(p.id)}
+                  disabled={picked}
+                  onChange={(e) => tick(p, e.target.checked)}
+                  aria-label={`Select ${p.name}`}
+                />
+                <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{p.name}</div>
                   <div className="truncate text-xs text-slate-500">{p.email}</div>
                 </div>
@@ -129,7 +174,12 @@ export function ParticipantPicker({ value, onChange }: { value: PersonRef[]; onC
                 <div className="truncate text-sm font-medium">{p.name}</div>
                 <div className="truncate text-xs text-slate-500">{p.email}</div>
               </div>
-              <button type="button" onClick={() => remove(p.id)} aria-label={`Remove ${p.name}`} className="shrink-0 rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-red-600">
+              <button
+                type="button"
+                onClick={() => remove(p.id)}
+                aria-label={`Remove ${p.name}`}
+                className="shrink-0 rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+              >
                 ✕
               </button>
             </li>

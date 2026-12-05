@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SessionUser, scopeOf } from '../auth/auth.service';
 import { generateJoinCode } from './join-code';
 import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
-import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 /** How far ahead recurring sessions are materialised. */
@@ -481,7 +481,7 @@ export class MeetingsService {
     const s = await this.prisma.meetingSeries.findUnique({ where: { id } });
     if (!s) throw new NotFoundException('Class not found');
     if (!s.isActive) throw new BadRequestException('This class has been stopped and cannot be changed.');
-    const startDate = s.startDate.toISOString().slice(0, 10);
+    const startDate = dto.startDate ?? s.startDate.toISOString().slice(0, 10);
     const endDate = dto.endDate === undefined ? (s.endDate?.toISOString().slice(0, 10) ?? null) : dto.endDate;
     this.validateSchedule(startDate, endDate, s.timezone);
     if (dto.participantIds) await this.assertActiveParticipants(dto.participantIds, actor);
@@ -495,6 +495,7 @@ export class MeetingsService {
           daysOfWeek: dto.daysOfWeek ? [...dto.daysOfWeek].sort() : undefined,
           startTimeLocal: dto.startTime,
           durationMinutes: dto.durationMinutes,
+          startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00Z`) : undefined,
           endDate: dto.endDate === undefined ? undefined : dto.endDate ? new Date(`${dto.endDate}T00:00:00Z`) : null,
           waitingRoomEnabled: dto.waitingRoomEnabled,
           chatEnabled: dto.chatEnabled,
@@ -582,6 +583,47 @@ export class MeetingsService {
       attendanceRecords: attendance,
     });
     return { deleted: true, sessions, attendanceRecords: attendance };
+  }
+
+  /**
+   * Moves students to another of the trainer's classes. They leave this class's
+   * list and its upcoming sessions, and join the other class's list and its
+   * upcoming sessions. Past sessions and their attendance stay as they were.
+   */
+  async moveStudents(id: string, dto: MoveStudentsDto, actor: SessionUser) {
+    if (id === dto.toSeriesId) throw new BadRequestException('Choose a different class.');
+    await this.assertSeries(id, actor);
+    await this.assertSeries(dto.toSeriesId, actor);
+    const target = await this.prisma.meetingSeries.findUnique({ where: { id: dto.toSeriesId }, select: { title: true, isActive: true } });
+    if (!target?.isActive) throw new BadRequestException('That class has been stopped. Choose an active class.');
+
+    const rows = await this.prisma.seriesInvitee.findMany({
+      where: { seriesId: id, participantId: { in: dto.participantIds } },
+      select: { participantId: true },
+    });
+    const ids = rows.map((r) => r.participantId);
+    if (!ids.length) throw new BadRequestException('None of the selected students are in this class. Refresh and try again.');
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.seriesInvitee.deleteMany({ where: { seriesId: id, participantId: { in: ids } } });
+      await tx.seriesInvitee.createMany({ data: ids.map((participantId) => ({ seriesId: dto.toSeriesId, participantId })), skipDuplicates: true });
+      await tx.meetingInvitee.deleteMany({
+        where: { participantId: { in: ids }, meeting: { seriesId: id, status: MeetingStatus.SCHEDULED, scheduledStart: { gt: now } } },
+      });
+      const upcoming = await tx.meeting.findMany({
+        where: { seriesId: dto.toSeriesId, status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.LIVE] }, scheduledEnd: { gt: now } },
+        select: { id: true },
+      });
+      if (upcoming.length) {
+        await tx.meetingInvitee.createMany({
+          data: upcoming.flatMap((m) => ids.map((participantId) => ({ meetingId: m.id, participantId }))),
+          skipDuplicates: true,
+        });
+      }
+    });
+    await this.audit(actor, 'series.students.move', 'series', id, { to: dto.toSeriesId, participantIds: ids });
+    return { moved: ids.length, to: { id: dto.toSeriesId, title: target.title } };
   }
 
   async regenerateSeriesLink(id: string, actor: SessionUser) {
