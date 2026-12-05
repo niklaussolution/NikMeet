@@ -1,0 +1,428 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { Button, Field, Modal, inputClass } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { describeSeries } from "@/lib/meetings";
+
+interface Trainer {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  createdAt: string;
+  classes: number;
+  participants: number;
+}
+
+interface UnassignedClass {
+  id: string;
+  title: string;
+  daysOfWeek: number[];
+  startTimeLocal: string;
+  durationMinutes: number;
+  isActive: boolean;
+  participants: number;
+  sessions: number;
+}
+
+/** Admin: trainer accounts, and old classes that still need a trainer. */
+export default function TrainersPage() {
+  return (
+    <AppShell>
+      <Trainers />
+    </AppShell>
+  );
+}
+
+function Trainers() {
+  const [trainers, setTrainers] = useState<Trainer[] | null>(null);
+  const [classes, setClasses] = useState<UnassignedClass[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Trainer | "new" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [t, c] = await Promise.all([
+        api<Trainer[]>("/trainers"),
+        api<UnassignedClass[]>("/trainers/unassigned-classes"),
+      ]);
+      setTrainers(t);
+      setClasses(c);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load trainers.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function setActive(t: Trainer, isActive: boolean) {
+    if (
+      !isActive &&
+      !confirm(
+        `Turn off ${t.name}'s account? They will not be able to sign in. Their classes and students are kept.`,
+      )
+    )
+      return;
+    try {
+      await api(`/trainers/${t.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive }),
+      });
+      setNotice(
+        isActive
+          ? `${t.name} can sign in again.`
+          : `${t.name} can no longer sign in.`,
+      );
+      await load();
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not update the trainer.",
+      );
+    }
+  }
+
+  const active = trainers?.filter((t) => t.isActive) ?? [];
+
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Trainers</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Trainers sign in on the same page with their email and password.
+            They see only their own recurring classes and their own participant
+            list.
+          </p>
+        </div>
+        <Button onClick={() => setEditing("new")}>Add trainer</Button>
+      </div>
+
+      {notice && (
+        <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-6">
+        {!trainers ? (
+          <p className="text-slate-500">Loading…</p>
+        ) : trainers.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-slate-500">
+            No trainers yet. Add one with their email and a password, then share
+            those with them.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            {trainers.map((t) => (
+              <div
+                key={t.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium">{t.name}</span>
+                    {!t.isActive && (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                        Turned off
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-sm text-slate-500">
+                    {t.email}
+                  </div>
+                </div>
+                <div className="text-sm text-slate-500">
+                  {t.classes} {t.classes === 1 ? "class" : "classes"} ·{" "}
+                  {t.participants} participants
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="secondary" onClick={() => setEditing(t)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setActive(t, !t.isActive)}
+                  >
+                    {t.isActive ? "Turn off" : "Turn on"}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {classes.length > 0 && (
+        <section className="mt-10">
+          <h2 className="text-lg font-semibold">Classes to assign</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            These recurring classes were made from an admin login. Give each one
+            to a trainer: its sessions, attendance and students move with it,
+            and its link stays the same. Your participant list is not changed.
+          </p>
+          <div className="mt-4 grid gap-3">
+            {classes.map((c) => (
+              <AssignRow
+                key={c.id}
+                cls={c}
+                trainers={active}
+                onDone={async (msg) => {
+                  setNotice(msg);
+                  await load();
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <TrainerDialog
+        target={editing}
+        onClose={() => setEditing(null)}
+        onSaved={async (msg) => {
+          setEditing(null);
+          setNotice(msg);
+          await load();
+        }}
+      />
+    </>
+  );
+}
+
+function AssignRow({
+  cls,
+  trainers,
+  onDone,
+}: {
+  cls: UnassignedClass;
+  trainers: Trainer[];
+  onDone: (msg: string) => void;
+}) {
+  const [trainerId, setTrainerId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function assign() {
+    const t = trainers.find((x) => x.id === trainerId);
+    if (!t) return;
+    if (
+      !confirm(
+        `Give "${cls.title}" to ${t.name}? It will leave the admin side and appear only in ${t.name}'s Classes.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ participantsCopied: number }>(
+        `/trainers/${t.id}/assign-class`,
+        { method: "POST", body: JSON.stringify({ seriesId: cls.id }) },
+      );
+      onDone(
+        `"${cls.title}" now belongs to ${t.name}. ${r.participantsCopied} participants were added to ${t.name}'s list.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not assign the class.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="font-medium">{cls.title}</span>
+            {!cls.isActive && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                Stopped
+              </span>
+            )}
+          </div>
+          <div className="text-sm text-slate-500">
+            {describeSeries(cls)} · {cls.participants} students · {cls.sessions}{" "}
+            sessions
+          </div>
+        </div>
+        <select
+          className={`${inputClass} w-auto min-w-44`}
+          value={trainerId}
+          onChange={(e) => setTrainerId(e.target.value)}
+          aria-label={`Trainer for ${cls.title}`}
+        >
+          <option value="">Choose trainer…</option>
+          {trainers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <Button onClick={assign} disabled={!trainerId || busy}>
+          {busy ? "Assigning…" : "Assign"}
+        </Button>
+      </div>
+      {trainers.length === 0 && (
+        <p className="mt-2 text-sm text-slate-500">Add a trainer first.</p>
+      )}
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+/** Add a trainer, or edit one (name, new password). */
+function TrainerDialog({
+  target,
+  onClose,
+  onSaved,
+}: {
+  target: Trainer | "new" | null;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+}) {
+  const isNew = target === "new";
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!target) return;
+    setName(target === "new" ? "" : target.name);
+    setEmail(target === "new" ? "" : target.email);
+    setPassword("");
+    setShow(false);
+    setError(null);
+    setFieldErrors({});
+    setBusy(false);
+  }, [target]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!target) return;
+    if ((isNew || password) && password.length < 8)
+      return setFieldErrors({ password: "At least 8 characters" });
+    setBusy(true);
+    setError(null);
+    setFieldErrors({});
+    try {
+      if (target === "new") {
+        await api("/trainers", {
+          method: "POST",
+          body: JSON.stringify({ name, email, password }),
+        });
+        onSaved(
+          `${name} was added. Share the email and password with them; they sign in on the usual login page.`,
+        );
+      } else {
+        await api(`/trainers/${target.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name, ...(password ? { password } : {}) }),
+        });
+        onSaved(
+          password
+            ? `${name}'s password was changed. Share the new one with them.`
+            : `${name} was updated.`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof ApiError) setFieldErrors(err.fieldErrors);
+      setError(err instanceof Error ? err.message : "Could not save.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={!!target}
+      title={isNew ? "Add trainer" : "Edit trainer"}
+      onClose={() => !busy && onClose()}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Name" error={fieldErrors.name}>
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            maxLength={80}
+            autoFocus
+          />
+        </Field>
+        <Field
+          label="Email"
+          error={fieldErrors.email}
+          hint={
+            isNew
+              ? "They sign in with this email."
+              : "The sign-in email cannot be changed."
+          }
+        >
+          <input
+            className={inputClass}
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            disabled={!isNew}
+            autoComplete="off"
+          />
+        </Field>
+        <Field
+          label={isNew ? "Password" : "New password"}
+          error={fieldErrors.password}
+          hint={
+            isNew
+              ? "At least 8 characters."
+              : "Leave empty to keep the current password."
+          }
+        >
+          <div className="flex gap-2">
+            <input
+              className={inputClass}
+              type={show ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required={isNew}
+              minLength={isNew ? 8 : undefined}
+              autoComplete="new-password"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShow((s) => !s)}
+            >
+              {show ? "Hide" : "Show"}
+            </Button>
+          </div>
+        </Field>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : isNew ? "Add trainer" : "Save"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

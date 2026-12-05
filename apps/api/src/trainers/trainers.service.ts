@@ -1,0 +1,294 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { MeetingStatus, Prisma, UserRole } from "@prisma/client";
+import * as bcrypt from "bcryptjs";
+import { PrismaService } from "../prisma/prisma.service";
+import type { SessionUser } from "../auth/auth.service";
+import { CreateTrainerDto, UpdateTrainerDto } from "./trainers.dto";
+
+const trainerSelect = {
+  id: true,
+  name: true,
+  email: true,
+  isActive: true,
+  createdAt: true,
+  _count: { select: { hostedSeries: true, trainerList: true } },
+} satisfies Prisma.UserSelect;
+
+/**
+ * Trainer accounts, managed by admins. A trainer logs in on the same page and
+ * sees only their own recurring classes and their own participant list.
+ */
+@Injectable()
+export class TrainersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list() {
+    const rows = await this.prisma.user.findMany({
+      where: { role: UserRole.TRAINER },
+      select: trainerSelect,
+      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+    });
+    return rows.map(({ _count, ...t }) => ({
+      ...t,
+      classes: _count.hostedSeries,
+      participants: _count.trainerList,
+    }));
+  }
+
+  async create(dto: CreateTrainerDto, actor: SessionUser) {
+    const email = dto.email.trim().toLowerCase();
+    try {
+      const t = await this.prisma.user.create({
+        data: {
+          name: dto.name.trim(),
+          email,
+          role: UserRole.TRAINER,
+          passwordHash: await bcrypt.hash(dto.password, 12),
+        },
+        select: { id: true },
+      });
+      await this.audit(actor, "trainer.create", t.id, { email });
+      return this.get(t.id);
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === "P2002"
+      ) {
+        throw new ConflictException({
+          message: "An account with this email already exists.",
+          fieldErrors: { email: "Already used" },
+        });
+      }
+      throw e;
+    }
+  }
+
+  async update(id: string, dto: UpdateTrainerDto, actor: SessionUser) {
+    await this.get(id);
+    await this.prisma.user.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        isActive: dto.isActive,
+        passwordHash: dto.password
+          ? await bcrypt.hash(dto.password, 12)
+          : undefined,
+      },
+    });
+    // Never log the password itself.
+    await this.audit(actor, "trainer.update", id, {
+      name: dto.name,
+      isActive: dto.isActive,
+      passwordReset: !!dto.password,
+    });
+    return this.get(id);
+  }
+
+  private async get(id: string) {
+    const t = await this.prisma.user.findFirst({
+      where: { id, role: UserRole.TRAINER },
+      select: trainerSelect,
+    });
+    if (!t) throw new NotFoundException("Trainer not found");
+    const { _count, ...rest } = t;
+    return {
+      ...rest,
+      classes: _count.hostedSeries,
+      participants: _count.trainerList,
+    };
+  }
+
+  /** Recurring classes created from an admin login, waiting to be given to a trainer. */
+  async unassignedClasses() {
+    const rows = await this.prisma.meetingSeries.findMany({
+      where: { host: { role: UserRole.ADMIN } },
+      orderBy: [{ isActive: "desc" }, { title: "asc" }],
+      select: {
+        id: true,
+        title: true,
+        daysOfWeek: true,
+        startTimeLocal: true,
+        durationMinutes: true,
+        isActive: true,
+        _count: { select: { invitees: true, meetings: true } },
+      },
+    });
+    return rows.map(({ _count, ...s }) => ({
+      ...s,
+      participants: _count.invitees,
+      sessions: _count.meetings,
+    }));
+  }
+
+  /**
+   * Gives an admin-made class to a trainer, with its sessions, attendance and
+   * chat. Its students are copied into the trainer's own list (the admin list
+   * keeps its copy), and every record of the class is pointed at those copies.
+   * The class link does not change.
+   */
+  async assignClass(trainerId: string, seriesId: string, actor: SessionUser) {
+    const trainer = await this.prisma.user.findFirst({
+      where: { id: trainerId, role: UserRole.TRAINER },
+      select: { id: true, name: true },
+    });
+    if (!trainer) throw new NotFoundException("Trainer not found");
+    const series = await this.prisma.meetingSeries.findFirst({
+      where: { id: seriesId, host: { role: UserRole.ADMIN } },
+      select: { id: true, title: true },
+    });
+    if (!series)
+      throw new NotFoundException(
+        "Class not found, or it already belongs to a trainer.",
+      );
+    const live = await this.prisma.meeting.count({
+      where: { seriesId, status: MeetingStatus.LIVE },
+    });
+    if (live)
+      throw new BadRequestException(
+        "A session of this class is live. End it first, then assign the class.",
+      );
+
+    const copied = await this.prisma.$transaction(
+      async (tx) => {
+        const meetingIds = (
+          await tx.meeting.findMany({
+            where: { seriesId },
+            select: { id: true },
+          })
+        ).map((m) => m.id);
+        const inMeetings = { meetingId: { in: meetingIds } };
+
+        // Everyone this class refers to.
+        const ids = new Set<string>();
+        const add = (rows: { participantId: string | null }[]) =>
+          rows.forEach((r) => r.participantId && ids.add(r.participantId));
+        add(
+          await tx.seriesInvitee.findMany({
+            where: { seriesId },
+            select: { participantId: true },
+          }),
+        );
+        add(
+          await tx.meetingInvitee.findMany({
+            where: inMeetings,
+            select: { participantId: true },
+          }),
+        );
+        add(
+          await tx.attendance.findMany({
+            where: inMeetings,
+            select: { participantId: true },
+          }),
+        );
+        add(
+          await tx.meetingAttendee.findMany({
+            where: { ...inMeetings, participantId: { not: null } },
+            select: { participantId: true },
+          }),
+        );
+
+        const people = await tx.participant.findMany({
+          where: { id: { in: [...ids] }, scope: { not: trainerId } },
+        });
+        const already = await tx.participant.findMany({
+          where: {
+            scope: trainerId,
+            email: { in: people.map((p) => p.email) },
+          },
+          select: { id: true, email: true },
+        });
+        const byEmail = new Map(already.map((p) => [p.email, p.id]));
+
+        // Old id (admin list) -> id in the trainer's list.
+        const moved = new Map<string, string>();
+        let created = 0;
+        for (const p of people) {
+          let to = byEmail.get(p.email);
+          if (!to) {
+            to = (
+              await tx.participant.create({
+                data: {
+                  name: p.name,
+                  email: p.email,
+                  mobile: p.mobile,
+                  notes: p.notes,
+                  isActive: p.isActive,
+                  scope: trainerId,
+                  trainerId,
+                  createdById: actor.id,
+                },
+                select: { id: true },
+              })
+            ).id;
+            byEmail.set(p.email, to);
+            created++;
+          }
+          moved.set(p.id, to);
+        }
+
+        for (const [from, to] of moved) {
+          await tx.seriesInvitee.updateMany({
+            where: { seriesId, participantId: from },
+            data: { participantId: to },
+          });
+          await tx.meetingInvitee.updateMany({
+            where: { ...inMeetings, participantId: from },
+            data: { participantId: to },
+          });
+          await tx.attendance.updateMany({
+            where: { ...inMeetings, participantId: from },
+            data: { participantId: to },
+          });
+          await tx.meetingAttendee.updateMany({
+            where: { ...inMeetings, participantId: from },
+            data: { participantId: to },
+          });
+        }
+
+        await tx.meetingSeries.update({
+          where: { id: seriesId },
+          data: { hostId: trainerId },
+        });
+        await tx.meeting.updateMany({
+          where: { seriesId },
+          data: { hostId: trainerId },
+        });
+        return created;
+      },
+      { timeout: 60_000 },
+    );
+
+    await this.audit(actor, "trainer.assign-class", trainerId, {
+      seriesId,
+      title: series.title,
+      participantsCopied: copied,
+    });
+    return {
+      assigned: true,
+      trainer: trainer.name,
+      participantsCopied: copied,
+    };
+  }
+
+  private audit(
+    actor: SessionUser,
+    action: string,
+    targetId: string,
+    metadata: object,
+  ) {
+    return this.prisma.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action,
+        targetType: "user",
+        targetId,
+        metadata: metadata as Prisma.InputJsonValue,
+      },
+    });
+  }
+}

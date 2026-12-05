@@ -16,13 +16,19 @@ datasource db {
 
 // ---------- Accounts ----------
 
-/// Admin/Host account. Admin and Host are the same role: logs in, manages
-/// participants, creates meetings.
+enum UserRole {
+  ADMIN   // meetings, the admin participant list, trainers
+  TRAINER // only their own recurring classes and their own participant list
+}
+
+/// Login account. Admins run meetings and add trainers; trainers run their
+/// own recurring classes. Same login page for both.
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   name         String
   email        String   @unique // stored lower-cased
   passwordHash String
+  role         UserRole @default(ADMIN)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -30,15 +36,21 @@ model User {
   hostedMeetings Meeting[]       @relation("MeetingHost")
   hostedSeries   MeetingSeries[] @relation("SeriesHost")
   participants   Participant[]   @relation("ParticipantCreatedBy")
+  trainerList    Participant[]   @relation("TrainerParticipants")
   auditLogs      AuditLog[]
 }
 
 /// Directory of people who attend classes/meetings (bulk-imported from a
 /// sheet or added one by one). They do not log in; they identify by email.
+/// Each list is separate: the admin list, and one list per trainer. The same
+/// email may be in several lists.
 model Participant {
   id          String   @id @default(uuid()) @db.Uuid
   name        String
-  email       String   @unique // stored lower-cased
+  email       String   // stored lower-cased; unique within its list
+  /// Which list: "admin", or the trainer's user id.
+  scope       String   @default("admin")
+  trainerId   String?  @db.Uuid
   mobile      String?
   notes       String?
   isActive    Boolean  @default(true)
@@ -47,10 +59,14 @@ model Participant {
   updatedAt   DateTime @updatedAt
 
   createdBy      User?            @relation("ParticipantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  trainer        User?            @relation("TrainerParticipants", fields: [trainerId], references: [id], onDelete: Restrict)
   invitations    MeetingInvitee[]
   seriesInvites  SeriesInvitee[]
   attendees      MeetingAttendee[]
   attendance     Attendance[]
+
+  @@unique([scope, email])
+  @@index([trainerId])
 }
 
 // ---------- Meetings ----------

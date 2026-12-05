@@ -1,19 +1,25 @@
-'use client';
+"use client";
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { AppShell } from '@/components/AppShell';
-import { Button } from '@/components/ui';
-import { CopyLink } from '@/components/CopyLink';
-import { InviteeTable } from '@/components/InviteeTable';
-import { DeleteDialog } from '@/components/DeleteDialog';
-import { api } from '@/lib/api';
-import { describeSeries, formatDateTime, formatTime, SeriesDetail, statusInfo } from '@/lib/meetings';
+import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/ui";
+import { CopyLink } from "@/components/CopyLink";
+import { InviteeTable } from "@/components/InviteeTable";
+import { DeleteDialog } from "@/components/DeleteDialog";
+import { api } from "@/lib/api";
+import {
+  describeSeries,
+  formatDateTime,
+  formatTime,
+  SeriesDetail,
+  statusInfo,
+} from "@/lib/meetings";
 
 export default function ClassPage() {
   return (
-    <AppShell>
+    <AppShell allow={["TRAINER"]}>
       <Suspense>
         <ClassView />
       </Suspense>
@@ -23,7 +29,7 @@ export default function ClassPage() {
 
 function ClassView() {
   const { id } = useParams<{ id: string }>();
-  const justCreated = useSearchParams().get('created') === '1';
+  const justCreated = useSearchParams().get("created") === "1";
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
   const [s, setS] = useState<SeriesDetail | null>(null);
@@ -31,7 +37,9 @@ function ClassView() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    api<SeriesDetail>(`/series/${id}`).then(setS).catch((e) => setError(e.message));
+    api<SeriesDetail>(`/series/${id}`)
+      .then(setS)
+      .catch((e) => setError(e.message));
   }, [id]);
   useEffect(load, [load]);
 
@@ -39,9 +47,11 @@ function ClassView() {
     if (!confirm(confirmText)) return;
     setBusy(true);
     try {
-      setS(await api<SeriesDetail>(`/series/${id}/${path}`, { method: 'POST' }));
+      setS(
+        await api<SeriesDetail>(`/series/${id}/${path}`, { method: "POST" }),
+      );
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed');
+      alert(e instanceof Error ? e.message : "Failed");
     } finally {
       setBusy(false);
     }
@@ -52,13 +62,14 @@ function ClassView() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href="/meetings?tab=classes" className="text-sm text-slate-500 hover:text-ink">
-        ← Recurring classes
+      <Link href="/classes" className="text-sm text-slate-500 hover:text-ink">
+        ← Classes
       </Link>
 
       {justCreated && (
         <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Class created. Share the link below once; students use the same link for every class.
+          Class created. Share the link below once; students use the same link
+          for every class.
         </div>
       )}
 
@@ -66,14 +77,17 @@ function ClassView() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold">{s.title}</h1>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-              {s.isActive ? 'Active' : 'Stopped'}
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+            >
+              {s.isActive ? "Active" : "Stopped"}
             </span>
           </div>
           <p className="mt-1 text-slate-600">{describeSeries(s)}</p>
           <p className="mt-0.5 text-sm text-slate-500">
             From {s.startDate}
-            {s.endDate ? ` to ${s.endDate}` : ', no end date'} · {s.timezone} · Host {s.host.name}
+            {s.endDate ? ` to ${s.endDate}` : ", no end date"} · {s.timezone} ·
+            Host {s.host.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -81,20 +95,30 @@ function ClassView() {
             <Button>Attendance register</Button>
           </Link>
           {s.isActive && (
-          <>
-            <Link href={`/classes/${s.id}/edit`}>
-              <Button variant="secondary">Edit</Button>
-            </Link>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => action('stop', 'Stop this class? All upcoming sessions will be cancelled and the link will stop opening new sessions. Past attendance is kept.')}
-            >
-              Stop class
-            </Button>
-          </>
+            <>
+              <Link href={`/classes/${s.id}/edit`}>
+                <Button variant="secondary">Edit</Button>
+              </Link>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  action(
+                    "stop",
+                    "Stop this class? All upcoming sessions will be cancelled and the link will stop opening new sessions. Past attendance is kept.",
+                  )
+                }
+              >
+                Stop class
+              </Button>
+            </>
           )}
-          <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setDeleting(true)}>
+          <Button
+            variant="secondary"
+            className="text-red-600"
+            disabled={busy}
+            onClick={() => setDeleting(true)}
+          >
             Delete class
           </Button>
         </div>
@@ -107,30 +131,51 @@ function ClassView() {
         message={
           <>
             <p>
-              <b>{s.title}</b> will be deleted with <b>all its sessions, past attendance and chat</b>. The class link stops working.
+              <b>{s.title}</b> will be deleted with{" "}
+              <b>all its sessions, past attendance and chat</b>. The class link
+              stops working.
             </p>
-            <p>This cannot be undone. Download the attendance register first if you need it.{s.isActive ? ' To only stop new sessions, use Stop class instead.' : ''}</p>
+            <p>
+              This cannot be undone. Download the attendance register first if
+              you need it.
+              {s.isActive
+                ? " To only stop new sessions, use Stop class instead."
+                : ""}
+            </p>
           </>
         }
         onClose={() => setDeleting(false)}
         onConfirm={async () => {
-          await api(`/series/${s.id}`, { method: 'DELETE' });
-          router.replace('/meetings?tab=classes');
+          await api(`/series/${s.id}`, { method: "DELETE" });
+          router.replace("/classes");
         }}
       />
 
       {s.isActive && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="font-semibold">Permanent class link</h2>
-          <p className="mt-0.5 mb-3 text-sm text-slate-500">Students use this same link every day. It opens the session that is live or coming up next.</p>
+          <p className="mt-0.5 mb-3 text-sm text-slate-500">
+            Students use this same link every day. It opens the session that is
+            live or coming up next.
+          </p>
           <CopyLink code={s.joinCode} />
           <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-            <a href={`/m/${s.joinCode}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
+            <a
+              href={`/m/${s.joinCode}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-brand-600 hover:underline"
+            >
               Open join page ↗
             </a>
             <button
               disabled={busy}
-              onClick={() => action('regenerate-link', 'Create a new class link? The current link will stop working immediately and you will need to share the new one.')}
+              onClick={() =>
+                action(
+                  "regenerate-link",
+                  "Create a new class link? The current link will stop working immediately and you will need to share the new one.",
+                )
+              }
               className="text-slate-500 hover:text-red-600"
             >
               Reset link
@@ -148,20 +193,35 @@ function ClassView() {
             {s.upcomingSessions.map((m) => {
               const st = statusInfo(m);
               return (
-                <Link key={m.id} href={`/meetings/${m.id}`} className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-sm last:border-0 hover:bg-slate-50">
+                <Link
+                  key={m.id}
+                  href={`/meetings/${m.id}`}
+                  className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-sm last:border-0 hover:bg-slate-50"
+                >
                   <span>
-                    {formatDateTime(m.scheduledStart)} – {formatTime(m.scheduledEnd)}
+                    {formatDateTime(m.scheduledStart)} –{" "}
+                    {formatTime(m.scheduledEnd)}
                   </span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}
+                  >
+                    {st.label}
+                  </span>
                 </Link>
               );
             })}
           </div>
         )}
-        <p className="mt-2 text-xs text-slate-500">Sessions are created automatically two weeks ahead.</p>
+        <p className="mt-2 text-xs text-slate-500">
+          Sessions are created automatically two weeks ahead.
+        </p>
       </section>
 
-      {s.description && <p className="mt-6 whitespace-pre-line text-slate-700">{s.description}</p>}
+      {s.description && (
+        <p className="mt-6 whitespace-pre-line text-slate-700">
+          {s.description}
+        </p>
+      )}
 
       <section className="mt-6">
         <h2 className="mb-3 font-semibold">Students · {s.invitees.length}</h2>

@@ -1,8 +1,15 @@
+export type UserRole = "ADMIN" | "TRAINER";
+
 export interface SessionUser {
   id: string;
   name: string;
   email: string;
+  role: UserRole;
 }
+
+/** Where each kind of account lands after signing in. */
+export const homeFor = (role: UserRole) =>
+  role === "TRAINER" ? "/classes" : "/dashboard";
 
 export class ApiError extends Error {
   constructor(
@@ -20,7 +27,9 @@ async function handle<T>(res: Response): Promise<T> {
     let fieldErrors: Record<string, string> = {};
     try {
       const body = await res.json();
-      message = Array.isArray(body.message) ? body.message.join(', ') : (body.message ?? message);
+      message = Array.isArray(body.message)
+        ? body.message.join(", ")
+        : (body.message ?? message);
       fieldErrors = body.fieldErrors ?? {};
     } catch {}
     throw new ApiError(res.status, message, fieldErrors);
@@ -32,15 +41,19 @@ async function handle<T>(res: Response): Promise<T> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
   return handle<T>(res);
 }
 
 /** Multipart upload (browser sets the boundary header itself). */
 export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
-  const res = await fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'include' });
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    body: form,
+    credentials: "include",
+  });
   return handle<T>(res);
 }
 
