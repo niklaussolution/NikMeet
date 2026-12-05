@@ -27,25 +27,70 @@ body {
   .nm-float { animation: none; }
 }
 
+/* ---- Meeting room colours (deep navy instead of LiveKit's grey) ---- */
+.lk-room-container[data-lk-theme] {
+  --lk-bg: #0b1220;
+  --lk-bg2: #1a2436;
+  --lk-bg3: #243049;
+  --lk-bg4: #2f3d5a;
+  --lk-bg5: #3a4a6b;
+  --lk-accent-bg: #2563a8;
+  --lk-accent2: #2d6fb8;
+  --lk-accent3: #3579c4;
+  --lk-accent4: #4285cf;
+  --lk-border-radius: 0.9rem;
+  --lk-grid-gap: 0.6rem;
+  background: radial-gradient(120% 80% at 50% 0%, #13203a 0%, #0b1220 60%);
+}
+
+/* Tiles: rounded, with a clear ring on whoever is speaking. */
+[data-lk-theme] .lk-participant-tile {
+  border-radius: 0.9rem;
+  overflow: hidden;
+  background-color: #162036;
+}
+[data-lk-theme] .lk-participant-tile[data-lk-speaking='true']:not([data-lk-source='screen_share']) {
+  box-shadow: inset 0 0 0 3px #34d399;
+}
+[data-lk-theme] .lk-participant-metadata-item {
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(6px);
+  border-radius: 9999px;
+  padding: 0.15rem 0.55rem;
+}
+
 /* ---- Meeting control bar (LiveKit buttons + ours), sized for thumbs ---- */
 [data-lk-theme] .nm-ctl {
-  height: 44px;
-  min-width: 44px;
-  padding: 0 0.7rem;
+  height: 46px;
+  min-width: 46px;
+  padding: 0 0.95rem;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.1);
+  transition: background-color 0.15s, transform 0.1s;
 }
+[data-lk-theme] .nm-ctl:hover { background-color: rgba(255, 255, 255, 0.18); }
+[data-lk-theme] .nm-ctl:active { transform: scale(0.94); }
+/* Mic / camera turned off: red, like other meeting apps. */
+[data-lk-theme] .nm-ctl[data-lk-enabled='false']:not([data-lk-source='screen_share']) { background-color: #dc2626; color: #fff; }
+[data-lk-theme] .nm-ctl[data-lk-enabled='false']:not([data-lk-source='screen_share']):hover { background-color: #b91c1c; }
+[data-lk-theme] .nm-ctl[aria-pressed='true']:not([data-lk-source]),
+[data-lk-theme] .nm-ctl[data-lk-enabled='true'][data-lk-source='screen_share'] { background-color: #2563a8; }
 [data-lk-theme] .nm-ctl svg { flex-shrink: 0; }
 .nm-ctl-label { display: none; }
 @media (min-width: 1024px) {
   .nm-ctl-label { display: inline; }
 }
 @media (max-width: 639px) {
-  [data-lk-theme] .nm-ctl { width: 44px; padding: 0; }
+  [data-lk-theme] .nm-ctl { width: 44px; min-width: 44px; height: 44px; padding: 0; }
 }
-[data-lk-theme] .nm-leave { background-color: var(--lk-danger, #e53935); color: #fff; }
-[data-lk-theme] .nm-leave:hover { background-color: #c62828; }
+[data-lk-theme] .nm-leave { background-color: #dc2626; color: #fff; }
+@media (min-width: 640px) {
+  [data-lk-theme] .nm-leave { padding: 0 1.25rem; }
+}
+[data-lk-theme] .nm-leave:hover { background-color: #b91c1c; }
 
 /* Screen share on phones: shared screen on top, people in a strip below. */
 @media (max-width: 600px) {

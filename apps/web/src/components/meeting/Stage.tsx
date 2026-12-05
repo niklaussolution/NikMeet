@@ -7,6 +7,7 @@ import {
   GridLayout,
   ParticipantTile,
   TrackRefContext,
+  VideoTrack,
   isTrackReference,
   useMaybeTrackRefContext,
   useParticipantAttributes,
@@ -17,6 +18,7 @@ import {
 } from '@livekit/components-react';
 import { RoomEvent, Track, type Participant } from 'livekit-client';
 import { useMyRole, useRoomApi, useRoomState } from './roomHooks';
+import { IS_PHONE } from './useLocalMedia';
 
 // ------------------------------------------------------------------- pins
 
@@ -280,45 +282,150 @@ type FsEl = HTMLElement & {
   webkitRequestFullscreen?: (o?: FullscreenOptions) => Promise<void>;
 };
 
-/** Fills the whole screen with the meeting (not available on iPhone browsers). */
-export function FullscreenButton({ className }: { className?: string }) {
-  const [supported, setSupported] = useState(false);
-  const [on, setOn] = useState(false);
+interface Fs {
+  /** A full screen view is possible here (real full screen, or the phone view on iPhone). */
+  supported: boolean;
+  on: boolean;
+  /** Phones in full screen: one big video with the controls floating over it. */
+  immersive: boolean;
+  toggle: () => void;
+}
+const FsContext = createContext<Fs>({ supported: false, on: false, immersive: false, toggle: () => {} });
+export const useFullscreen = () => useContext(FsContext);
+
+const nativeFsElement = () => {
+  const d = document as FsDoc;
+  return document.fullscreenElement || d.webkitFullscreenElement || null;
+};
+
+/**
+ * Full screen for the meeting.
+ * - Laptops: the whole room fills the screen, same layout.
+ * - Phones: the main video fills the screen and the controls float over it.
+ *   Android Chrome then keeps the class playing in a small window when the
+ *   person presses Home or switches app.
+ * - iPhone browsers cannot go real full screen: they get the same phone view
+ *   inside the page.
+ * Leaving the meeting leaves full screen.
+ */
+export function FullscreenProvider({ children }: { children: React.ReactNode }) {
+  const [native, setNative] = useState(false);
+  const [nativeOn, setNativeOn] = useState(false);
+  const [pseudo, setPseudo] = useState(false);
+
   useEffect(() => {
     const d = document as FsDoc;
-    setSupported(!!(document.fullscreenEnabled || d.webkitFullscreenEnabled));
-    const update = () => setOn(!!(document.fullscreenElement || d.webkitFullscreenElement));
+    setNative(!!(document.fullscreenEnabled || d.webkitFullscreenEnabled));
+    const update = () => {
+      const on = !!nativeFsElement();
+      setNativeOn(on);
+      // Back button / swipe out of full screen also leaves the phone view.
+      if (!on) setPseudo(false);
+    };
     update();
     document.addEventListener('fullscreenchange', update);
     document.addEventListener('webkitfullscreenchange', update);
     return () => {
       document.removeEventListener('fullscreenchange', update);
       document.removeEventListener('webkitfullscreenchange', update);
+      if (nativeFsElement()) Promise.resolve((document.exitFullscreen ?? d.webkitExitFullscreen)?.call(document)).catch(() => {});
     };
   }, []);
-  if (!supported) return null;
 
-  async function toggle() {
+  const on = nativeOn || pseudo;
+  const toggle = useCallback(async () => {
     const d = document as FsDoc;
-    try {
-      if (document.fullscreenElement || d.webkitFullscreenElement) await (document.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
-      else {
-        const el = document.documentElement as FsEl;
-        await (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el, {
-          navigationUI: 'hide',
-        });
-      }
-    } catch {
-      /* refused by the browser: nothing to do */
+    if (on) {
+      setPseudo(false);
+      if (nativeFsElement())
+        try {
+          await (document.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
+        } catch {
+          /* already left */
+        }
+      return;
     }
-  }
+    if (native) {
+      try {
+        const el = document.documentElement as FsEl;
+        await (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' });
+        return;
+      } catch {
+        /* refused: fall back to the phone view below */
+      }
+    }
+    if (IS_PHONE) setPseudo(true);
+  }, [on, native]);
 
+  const value = useMemo(() => ({ supported: native || IS_PHONE, on, immersive: IS_PHONE && on, toggle }), [native, on, toggle]);
+  return <FsContext.Provider value={value}>{children}</FsContext.Provider>;
+}
+
+export function FullscreenButton({ className }: { className?: string }) {
+  const fs = useFullscreen();
+  if (!fs.supported) return null;
   return (
-    <button onClick={toggle} aria-label={on ? 'Exit full screen' : 'Full screen'} title={on ? 'Exit full screen' : 'Full screen'} className={className}>
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        {on ? <path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /> : <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" />}
-      </svg>
+    <button
+      onClick={fs.toggle}
+      aria-label={fs.on ? 'Exit full screen' : 'Full screen'}
+      title={fs.on ? 'Exit full screen' : 'Full screen'}
+      className={className}
+    >
+      <FullscreenIcon on={fs.on} />
     </button>
+  );
+}
+
+function FullscreenIcon({ on }: { on: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+      {on ? <path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /> : <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" />}
+    </svg>
+  );
+}
+
+/**
+ * Phones: a one-time tip, because the floating window on Android only works
+ * from full screen (browsers do not allow it from a normal page).
+ */
+export function FullscreenTip() {
+  const fs = useFullscreen();
+  const pip = usePip();
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => {
+    try {
+      setHidden(localStorage.getItem('nm-fs-tip') === '1');
+    } catch {
+      setHidden(false);
+    }
+  }, []);
+  if (!IS_PHONE || !fs.supported || fs.on || hidden || !pip.supported) return null;
+  const close = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem('nm-fs-tip', '1');
+    } catch {
+      /* private mode */
+    }
+  };
+  return (
+    <div className="nm-pop pointer-events-auto absolute inset-x-2 top-2 z-30 flex items-center gap-3 rounded-2xl bg-slate-900/90 p-3 text-sm text-white shadow-xl ring-1 ring-white/10 backdrop-blur">
+      <span className="min-w-0 flex-1 leading-snug">
+        Tap <b>Full screen</b>. Then if you leave Chrome, the class keeps playing in a small window.
+      </span>
+      <button
+        onClick={() => {
+          fs.toggle();
+          close();
+        }}
+        className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-ink"
+      >
+        Full screen
+      </button>
+      <button onClick={close} aria-label="Hide tip" className="-m-1 shrink-0 rounded-full p-1.5 text-white/60 hover:bg-white/10 hover:text-white">
+        ✕
+      </button>
+    </div>
   );
 }
 
@@ -328,28 +435,32 @@ interface Pip {
   supported: boolean;
   active: boolean;
   enter: () => void;
+  /** Whose video the mini window (and the phone full screen view) shows. */
+  current: TrackReferenceOrPlaceholder | undefined;
 }
 const PipContext = createContext<Pip>({
   supported: false,
   active: false,
   enter: () => {},
+  current: undefined,
 });
 export const usePip = () => useContext(PipContext);
 
 type PipDoc = Document & { pictureInPictureEnabled?: boolean };
 
 /**
- * Keeps a small floating video of the meeting when the person switches app or
- * tab, until they press Leave. The window shows, in order: the pinned person,
- * a shared screen, whoever spoke last, the host, anyone else, then yourself.
- *
- * - Laptop Chrome/Edge open it on their own when you switch tab.
- * - Phones need one tap on "Mini window" (browsers do not let a page open it by
- *   itself there); after that it floats over other apps.
+ * One video element that shows the most useful video: the pinned person, a
+ * shared screen, whoever spoke last, the host, anyone else, then yourself.
+ * - Hidden on a normal page; it is what the mini window shows.
+ * - On phones in full screen it fills the screen, so Android Chrome turns it
+ *   into a floating window when the person leaves Chrome.
+ * - Laptop Chrome/Edge open the mini window on their own when you switch tab.
+ * - Any browser: one tap on "Mini window".
  * It closes when the room is left.
  */
-export function PipProvider({ notify, children }: { notify: (t: string) => void; children: React.ReactNode }) {
+export function PipProvider({ title, notify, children }: { title: string; notify: (t: string) => void; children: React.ReactNode }) {
   const pins = usePins();
+  const { immersive } = useFullscreen();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [active, setActive] = useState(false);
   const [supported, setSupported] = useState(false);
@@ -378,17 +489,31 @@ export function PipProvider({ notify, children }: { notify: (t: string) => void;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks, pins, remoteSpeaker?.identity]);
 
-  const mst = pick && isTrackReference(pick) ? pick.publication.track?.mediaStreamTrack : undefined;
+  const track = pick && isTrackReference(pick) ? pick.publication.track : undefined;
 
-  // Feed the hidden video element with the chosen track.
+  // Attach through LiveKit so it sends a quality that fits this element (big in
+  // full screen, the window's size in a mini window). The new video goes in
+  // before the old one comes out, so an open mini window never goes blank.
+  const attached = useRef<typeof track>(undefined);
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    const current = (el.srcObject as MediaStream | null)?.getVideoTracks()[0];
-    if (current === mst) return;
-    el.srcObject = mst ? new MediaStream([mst]) : null;
-    if (mst) el.play().catch(() => {});
-  }, [mst]);
+    const prev = attached.current;
+    if (prev === track) return;
+    if (track) track.attach(el);
+    if (prev) prev.detach(el);
+    if (!track) el.srcObject = null;
+    attached.current = track;
+    if (track) el.play().catch(() => {});
+  }, [track]);
+  useEffect(
+    () => () => {
+      const el = videoRef.current;
+      if (el && attached.current) attached.current.detach(el);
+      attached.current = undefined;
+    },
+    [],
+  );
 
   const enter = useCallback(() => {
     const el = videoRef.current;
@@ -397,7 +522,8 @@ export function PipProvider({ notify, children }: { notify: (t: string) => void;
     el.requestPictureInPicture().catch(() => notify('The browser did not allow the mini window. Try again.'));
   }, [notify]);
 
-  // Open on its own when the page is left (where the browser allows it).
+  // Tell the browser this page is a live call: Chrome opens the mini window
+  // by itself when the tab or app is left (laptops, and newer Android Chrome).
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
@@ -415,17 +541,16 @@ export function PipProvider({ notify, children }: { notify: (t: string) => void;
     } catch {
       /* not supported */
     }
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden' && !document.pictureInPictureElement && el.srcObject) el.requestPictureInPicture().catch(() => {});
-    };
-    document.addEventListener('visibilitychange', onHidden);
 
     return () => {
       el.removeEventListener('enterpictureinpicture', onEnter);
       el.removeEventListener('leavepictureinpicture', onLeave);
-      document.removeEventListener('visibilitychange', onHidden);
       try {
         ms?.setActionHandler(action, null);
+        if (ms) {
+          ms.metadata = null;
+          ms.playbackState = 'none';
+        }
       } catch {
         /* ignore */
       }
@@ -434,12 +559,26 @@ export function PipProvider({ notify, children }: { notify: (t: string) => void;
     };
   }, []);
 
+  // The name shown on the phone's media controls and the mini window.
+  const who = pick?.participant.name;
+  useEffect(() => {
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    if (!ms || typeof MediaMetadata === 'undefined') return;
+    try {
+      ms.metadata = new MediaMetadata({ title, artist: who ? `${who} · Niklaus Meet` : 'Niklaus Meet' });
+      ms.playbackState = 'playing';
+    } catch {
+      /* ignore */
+    }
+  }, [title, who]);
+
   // Safari: allow its automatic mini window when the app is left.
   useEffect(() => {
     videoRef.current?.setAttribute('autopictureinpicture', '');
   }, []);
 
-  const value = useMemo(() => ({ supported, active, enter }), [supported, active, enter]);
+  const value = useMemo(() => ({ supported, active, enter, current: pick }), [supported, active, enter, pick]);
+  const isScreen = pick?.source === Track.Source.ScreenShare;
   return (
     <PipContext.Provider value={value}>
       {children}
@@ -450,15 +589,22 @@ export function PipProvider({ notify, children }: { notify: (t: string) => void;
         autoPlay
         aria-hidden
         tabIndex={-1}
-        style={{
-          position: 'fixed',
-          left: 0,
-          bottom: 0,
-          width: 2,
-          height: 2,
-          opacity: 0,
-          pointerEvents: 'none',
-        }}
+        style={
+          immersive
+            ? {
+                position: 'fixed',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                background: '#000',
+                zIndex: 0,
+                pointerEvents: 'none',
+                // My own camera looks like a mirror, as everywhere else.
+                transform: pick?.participant.isLocal && !isScreen ? 'scaleX(-1)' : undefined,
+              }
+            : { position: 'fixed', left: 0, bottom: 0, width: 2, height: 2, opacity: 0, pointerEvents: 'none' }
+        }
       />
     </PipContext.Provider>
   );
@@ -474,5 +620,52 @@ export function MiniWindowButton({ className }: { className?: string }) {
         <rect x="10" y="9.5" width="6" height="4.5" rx="0.8" fill="currentColor" stroke="none" />
       </svg>
     </button>
+  );
+}
+
+// ------------------------------------------------------- phone full screen
+
+/**
+ * What sits over the big video on a phone in full screen: who is showing,
+ * and a small view of my own camera. The video itself is PipProvider's.
+ */
+export function ImmersiveStage({ controlsShown }: { controlsShown: boolean }) {
+  const { current } = usePip();
+  const pins = usePins();
+  const mine = useTracks([Track.Source.Camera], { onlySubscribed: false }).find(
+    (t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted && t.publication.track,
+  );
+  const showSelf = mine && isTrackReference(mine) && !current?.participant.isLocal;
+  const name = current?.participant.name || 'Someone';
+  const screen = current?.source === Track.Source.ScreenShare;
+  const pinned = current && (pins.mine === current.participant.identity || pins.spotlight === current.participant.identity);
+
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {!current && (
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-white/80">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-3xl">🎥</div>
+          <p className="text-sm">No video yet. It shows here as soon as someone turns on their camera.</p>
+        </div>
+      )}
+      {current && (
+        <div
+          className={`absolute left-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur transition-all duration-300 ${controlsShown ? 'bottom-24' : 'bottom-3'}`}
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          {pinned ? '📌 ' : ''}
+          {current.participant.isLocal ? 'You' : name}
+          {screen ? ' · screen' : ''}
+        </div>
+      )}
+      {showSelf && (
+        <div
+          className={`absolute right-3 h-36 w-24 overflow-hidden rounded-2xl bg-slate-800 shadow-xl ring-1 ring-white/20 transition-all duration-300 ${controlsShown ? 'bottom-24' : 'bottom-3'}`}
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <VideoTrack trackRef={mine} className="h-full w-full object-cover" style={{ transform: 'scaleX(-1)' }} />
+        </div>
+      )}
+    </div>
   );
 }

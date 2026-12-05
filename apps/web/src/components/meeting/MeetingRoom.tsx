@@ -26,7 +26,7 @@ import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
 import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
-import { FullscreenButton, MiniWindowButton, PinProvider, PipProvider, Stage } from './Stage';
+import { FullscreenButton, FullscreenProvider, FullscreenTip, ImmersiveStage, MiniWindowButton, PinProvider, PipProvider, Stage, useFullscreen } from './Stage';
 
 export type LeaveReason = 'left' | 'ended' | 'removed' | 'duplicate' | 'lost';
 
@@ -120,12 +120,14 @@ export function MeetingRoom({
       >
         <KeepScreenAwake />
         <LayoutContextProvider>
-          <RoomLayout
-            title={title}
-            shareCode={shareCode}
-            canScreenShare={canScreenShare && screenShareSupported()}
-            hasAttendance={grant.meeting.hasAttendance !== false}
-          />
+          <FullscreenProvider>
+            <RoomLayout
+              title={title}
+              shareCode={shareCode}
+              canScreenShare={canScreenShare && screenShareSupported()}
+              hasAttendance={grant.meeting.hasAttendance !== false}
+            />
+          </FullscreenProvider>
         </LayoutContextProvider>
         <RoomAudioRenderer />
         {/* Phones may block sound until the person taps once. */}
@@ -331,19 +333,53 @@ function RoomLayout({
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
   const peopleBadge = staff ? waiting + handCount : handCount;
 
+  // Phone full screen: the controls float over the video and hide after a
+  // few seconds; a tap on the video brings them back.
+  const { immersive } = useFullscreen();
+  const [controlsShown, setControlsShown] = useState(true);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const keepOpen = !!panel || popups.length > 0;
+  const showControls = useCallback(() => {
+    setControlsShown(true);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsShown(false), 4500);
+  }, []);
+  useEffect(() => {
+    if (immersive && !keepOpen) showControls();
+    else {
+      clearTimeout(hideTimer.current);
+      setControlsShown(true);
+    }
+    return () => clearTimeout(hideTimer.current);
+  }, [immersive, keepOpen, showControls]);
+  const shown = !immersive || controlsShown || keepOpen;
+  const floating = (edge: 'top' | 'bottom') =>
+    `absolute inset-x-0 ${edge}-0 z-30 transition-opacity duration-300 ${edge === 'top' ? 'bg-gradient-to-b' : 'bg-gradient-to-t'} from-black/75 via-black/35 to-transparent ${shown ? '' : 'pointer-events-none opacity-0'}`;
+
   return (
     <PinProvider notify={notify}>
-      <PipProvider notify={notify}>
+      <PipProvider title={title} notify={notify}>
         <DeviceErrors notify={notify} />
         <UnlockAudio />
         <LeaveWarning />
-        <Header title={title} shareCode={shareCode} notify={notify} />
+        <div
+          className={immersive ? floating('top') : undefined}
+          style={immersive ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}
+          onPointerDown={immersive ? showControls : undefined}
+        >
+          <Header title={title} shareCode={shareCode} notify={notify} overlay={immersive} />
+        </div>
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="relative min-h-0 flex-1 p-1 sm:p-2">
-              <Stage />
+            <div
+              className={immersive ? 'relative z-10 min-h-0 flex-1' : 'relative min-h-0 flex-1 p-1.5 sm:p-3'}
+              onClick={immersive ? () => (controlsShown ? setControlsShown(false) : showControls()) : undefined}
+            >
+              {immersive ? <ImmersiveStage controlsShown={shown} /> : <Stage />}
+              {!immersive && <FullscreenTip />}
               <Reactions />
               <ChatPopups
+                lifted={immersive && shown}
                 popups={popups}
                 send={chat.send}
                 onOpen={() => setPanel('chat')}
@@ -352,10 +388,11 @@ function RoomLayout({
               />
             </div>
             <div
-              className="flex items-center justify-center gap-1.5 border-t border-white/10 px-2 pt-2 sm:gap-2 sm:px-3"
+              className={`flex items-center justify-center gap-1.5 px-2 sm:gap-2.5 sm:px-3 ${immersive ? `${floating('bottom')} pt-10` : 'pt-1'}`}
               style={{
-                paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+                paddingBottom: 'max(0.6rem, env(safe-area-inset-bottom))',
               }}
+              onPointerDown={immersive ? showControls : undefined}
             >
               <TrackToggle
                 source={Track.Source.Microphone}
@@ -459,8 +496,11 @@ function ChatPopups({
   onOpen,
   onDismiss,
   onReplying,
+  lifted,
 }: {
   popups: ChatPopup[];
+  /** Sit above the floating controls (phone full screen). */
+  lifted?: boolean;
   send: (body: string) => Promise<void>;
   onOpen: () => void;
   onDismiss: (id: string) => void;
@@ -512,7 +552,11 @@ function ChatPopups({
 
   if (popups.length === 0) return null;
   return (
-    <div className="absolute bottom-2 left-2 z-30 flex w-[min(24rem,calc(100%-1rem))] flex-col gap-2" aria-live="polite">
+    <div
+      className={`absolute left-2 z-30 flex w-[min(24rem,calc(100%-1rem))] flex-col gap-2 ${lifted ? 'bottom-28' : 'bottom-2'}`}
+      aria-live="polite"
+      onClick={(e) => e.stopPropagation()}
+    >
       {popups.map((p) => (
         <div key={p.id} className="nm-pop rounded-xl bg-black/45 p-3 text-sm text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md">
           <div className="flex items-start gap-2">
@@ -565,7 +609,7 @@ function ChatPopups({
 
 // ----------------------------------------------------------------- header
 
-function Header({ title, shareCode, notify }: { title: string; shareCode?: string; notify: (t: string) => void }) {
+function Header({ title, shareCode, notify, overlay }: { title: string; shareCode?: string; notify: (t: string) => void; overlay?: boolean }) {
   const role = useMyRole();
   const api = useRoomApi();
   const { chatEnabled, locked } = useRoomState();
@@ -630,18 +674,26 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
       },
     ].filter(Boolean) as { key: string; label: string; onClick: () => void }[]);
 
-  const btn = 'rounded-lg border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50';
-  const iconBtn = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20 hover:bg-white/10';
+  const btn = 'rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium hover:bg-white/20 disabled:opacity-50';
+  const iconBtn = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20';
   return (
-    <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-white sm:px-4 sm:py-2.5">
-      <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold sm:flex">NM</div>
+    <div className={`flex items-center gap-2 px-3 py-2 text-white sm:px-4 sm:py-2.5 ${overlay ? '' : 'border-b border-white/[0.06]'}`}>
+      <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-xs font-bold shadow-lg sm:flex">
+        NM
+      </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium sm:text-base">{title}</div>
-        <div className="flex items-center gap-1.5 text-[11px] text-white/60">
-          <span>{count} in meeting</span>
-          {locked && <span className="rounded bg-amber-500/20 px-1.5 text-amber-300">Locked</span>}
-          {role === 'COHOST' && <span className="rounded bg-brand-500/30 px-1.5 text-brand-100">Co-host</span>}
-          {role === 'HOST' && <span className="rounded bg-white/10 px-1.5">Host</span>}
+        <div className="truncate text-sm font-semibold sm:text-base">{title}</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/65">
+          <span className="relative flex h-2 w-2" aria-hidden>
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
+          <span>
+            Live · {count} {count === 1 ? 'person' : 'people'}
+          </span>
+          {locked && <span className="rounded-full bg-amber-500/20 px-2 text-amber-300">🔒 Locked</span>}
+          {role === 'COHOST' && <span className="rounded-full bg-brand-500/40 px-2 text-brand-50">Co-host</span>}
+          {role === 'HOST' && <span className="rounded-full bg-white/15 px-2">Host</span>}
         </div>
       </div>
       <MiniWindowButton className={iconBtn} />
@@ -655,7 +707,7 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
                 {a.label}
               </button>
             ))}
-            <button onClick={end} disabled={busy} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
+            <button onClick={end} disabled={busy} className="rounded-full bg-red-600 px-3.5 py-1.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
               End for everyone
             </button>
           </div>
@@ -665,7 +717,7 @@ function Header({ title, shareCode, notify }: { title: string; shareCode?: strin
               onClick={() => setMenu((o) => !o)}
               aria-expanded={menu}
               aria-label="Host controls"
-              className="rounded-lg border border-white/20 px-3 py-1.5 text-sm"
+              className="rounded-full bg-white/10 px-3 py-1.5 text-sm font-medium"
             >
               Host ▾
             </button>
