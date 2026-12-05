@@ -5,6 +5,7 @@ import { AppShell } from '@/components/AppShell';
 import { Button, Modal, inputClass } from '@/components/ui';
 import { api, Participant } from '@/lib/api';
 import { ParticipantForm } from './ParticipantForm';
+import { AddParticipantsForm } from './AddParticipantsForm';
 import { ImportWizard } from './ImportWizard';
 import { classLabel, useClassOptions } from '@/components/useClasses';
 import { DeleteDialog } from '@/components/DeleteDialog';
@@ -352,18 +353,34 @@ function ParticipantsDirectory() {
         </div>
       )}
 
-      <Modal open={editing !== undefined} title={editing ? 'Edit participant' : 'Add participant'} onClose={() => setEditing(undefined)}>
-        <ParticipantForm
-          key={editing?.id ?? 'new'}
-          participant={editing}
-          classes={classes.open}
-          onCancel={() => setEditing(undefined)}
-          onSaved={(p) => {
-            setToast(editing ? `Saved ${p.name}` : `Added ${p.name}`);
-            setEditing(undefined);
-            load();
-          }}
-        />
+      {/* Adding: several rows at once, each with its own class. Editing: one person. */}
+      <Modal open={editing === null} title="Add participants" onClose={() => setEditing(undefined)} wide>
+        {editing === null && (
+          <AddParticipantsForm
+            classes={classes.open}
+            onCancel={() => setEditing(undefined)}
+            onSaved={(msg) => {
+              setToast(msg);
+              setEditing(undefined);
+              load();
+            }}
+          />
+        )}
+      </Modal>
+      <Modal open={!!editing} title="Edit participant" onClose={() => setEditing(undefined)}>
+        {editing && (
+          <ParticipantForm
+            key={editing.id}
+            participant={editing}
+            classes={classes.open}
+            onCancel={() => setEditing(undefined)}
+            onSaved={(p) => {
+              setToast(`Saved ${p.name}`);
+              setEditing(undefined);
+              load();
+            }}
+          />
+        )}
       </Modal>
 
       <DeleteDialog

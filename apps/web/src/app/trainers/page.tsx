@@ -5,6 +5,17 @@ import { AppShell } from '@/components/AppShell';
 import { Button, Field, Modal, inputClass } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { describeSeries } from '@/lib/meetings';
+import { DeleteDialog } from '@/components/DeleteDialog';
+
+interface TrainerDeleteImpact {
+  name: string;
+  classes: number;
+  participants: number;
+  generalMeetings: number;
+  heldSessions: number;
+  attendanceRecords: number;
+  live: number;
+}
 
 interface Trainer {
   id: string;
@@ -42,6 +53,15 @@ function Trainers() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Trainer | 'new' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ trainer: Trainer; impact: TrainerDeleteImpact } | null>(null);
+
+  async function startDelete(t: Trainer) {
+    try {
+      setDeleting({ trainer: t, impact: await api<TrainerDeleteImpact>(`/trainers/${t.id}/delete-preview`) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not check what would be deleted.');
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -116,6 +136,9 @@ function Trainers() {
                   <Button variant="ghost" onClick={() => setActive(t, !t.isActive)}>
                     {t.isActive ? 'Turn off' : 'Turn on'}
                   </Button>
+                  <Button variant="ghost" className="text-red-600" onClick={() => startDelete(t)}>
+                    Delete
+                  </Button>
                 </div>
               </div>
             ))}
@@ -145,6 +168,45 @@ function Trainers() {
           </div>
         </section>
       )}
+
+      <DeleteDialog
+        open={!!deleting}
+        title="Delete trainer?"
+        confirmLabel="Delete trainer"
+        typeToConfirm="DELETE"
+        message={
+          deleting && (
+            <>
+              <p>
+                <b>{deleting.trainer.name}</b> ({deleting.trainer.email}) and <b>all their data</b> will be deleted:
+              </p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                <li>
+                  {deleting.impact.classes} class{deleting.impact.classes === 1 ? '' : 'es'} with all sessions ({deleting.impact.heldSessions} held) and chat
+                </li>
+                <li>{deleting.impact.attendanceRecords} attendance records</li>
+                <li>
+                  {deleting.impact.generalMeetings} general meeting{deleting.impact.generalMeetings === 1 ? '' : 's'}
+                </li>
+                <li>Their participant list ({deleting.impact.participants} people)</li>
+                <li>Their login</li>
+              </ul>
+              {deleting.impact.live > 0 && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">One of their meetings is live now. End it first, then delete.</p>
+              )}
+              <p>Class links stop working. Your own participant list is not changed. This cannot be undone; to only stop their sign-in, use Turn off.</p>
+            </>
+          )
+        }
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting) return;
+          await api(`/trainers/${deleting.trainer.id}`, { method: 'DELETE' });
+          setNotice(`${deleting.trainer.name} and all their data were deleted.`);
+          setDeleting(null);
+          await load();
+        }}
+      />
 
       <TrainerDialog
         target={editing}

@@ -203,6 +203,66 @@ export class ParticipantsService {
     return people.length;
   }
 
+  /**
+   * Adds several people from the form, each optionally in a class. Every row is
+   * checked first; if any has a problem nothing is saved and rowErrors (by row
+   * index) says what to fix.
+   */
+  async addMany(rows: CreateParticipantDto[], actor: SessionUser) {
+    const scope = scopeOf(actor);
+    const rowErrors: Record<number, FieldErrors & { seriesId?: string }> = {};
+    const clean = rows.map((r, i) => {
+      const name = normalizeName(r.name);
+      const email = normalizeEmail(r.email);
+      const mobile = normalizeMobile(r.mobile);
+      const errors = validateParticipantFields(name, email, mobile);
+      if (Object.keys(errors).length) rowErrors[i] = errors;
+      return { name, email, mobile: mobile || null, notes: r.notes?.trim() || null, seriesId: r.seriesId || null };
+    });
+
+    const firstRow = new Map<string, number>();
+    clean.forEach((c, i) => {
+      if (rowErrors[i]?.email || !c.email) return;
+      if (firstRow.has(c.email)) rowErrors[i] = { ...rowErrors[i], email: `Same email as row ${firstRow.get(c.email)! + 1}` };
+      else firstRow.set(c.email, i);
+    });
+    const existing = await this.prisma.participant.findMany({ where: { scope, email: { in: [...firstRow.keys()] } }, select: { email: true } });
+    const known = new Set(existing.map((e) => e.email));
+    clean.forEach((c, i) => {
+      if (known.has(c.email) && !rowErrors[i]?.email) rowErrors[i] = { ...rowErrors[i], email: 'Already in your participant list' };
+    });
+
+    const classIds = [...new Set(clean.map((c) => c.seriesId).filter((x): x is string => !!x))];
+    for (const id of classIds) {
+      try {
+        await this.checkClass(id, actor);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Class not available';
+        clean.forEach((c, i) => c.seriesId === id && (rowErrors[i] = { ...rowErrors[i], seriesId: msg }));
+      }
+    }
+    if (Object.keys(rowErrors).length) return { created: 0, placed: 0, rowErrors };
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const byClass = new Map<string, string[]>();
+        for (const c of clean) {
+          const p = await tx.participant.create({
+            data: { name: c.name, email: c.email, mobile: c.mobile, notes: c.notes, createdById: actor.id, ...listOf(actor) },
+            select: { id: true },
+          });
+          if (c.seriesId) byClass.set(c.seriesId, [...(byClass.get(c.seriesId) ?? []), p.id]);
+        }
+        let placed = 0;
+        for (const [seriesId, ids] of byClass) placed += await this.inClass(tx, ids, seriesId, actor);
+        return { created: clean.length, placed };
+      },
+      { timeout: 60_000 },
+    );
+    await this.audit(actor, 'participant.create-many', null, result);
+    return { ...result, rowErrors: {} };
+  }
+
   /** Bulk: put the selected people in a class (or out of every class). */
   async assign(participantIds: string[], seriesId: string | null, actor: SessionUser) {
     await this.checkClass(seriesId, actor);

@@ -158,3 +158,13 @@ export class DeleteParticipantsDto {
   @IsUUID('all', { each: true })
   participantIds: string[];
 }
+
+/** The Add participant form with several rows, each with its own class. */
+export class AddManyDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => CreateParticipantDto)
+  rows: CreateParticipantDto[];
+}

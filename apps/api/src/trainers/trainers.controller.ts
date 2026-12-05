@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
 import { AssignClassDto, CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
@@ -23,6 +23,17 @@ export class TrainersController {
   @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTrainerDto, @CurrentUser() user: SessionUser) {
     return this.trainers.update(id, dto, user);
+  }
+
+  @Get(':id/delete-preview')
+  deletePreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.trainers.deleteImpact(id);
+  }
+
+  /** Deletes the trainer with all their classes, meetings, attendance and participant list. */
+  @Delete(':id')
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
+    return this.trainers.remove(id, user);
   }
 
   /** Classes made from an admin login that still need a trainer. */

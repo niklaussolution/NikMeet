@@ -93,6 +93,42 @@ export class TrainersService {
     };
   }
 
+  /** What deleting a trainer would remove. Nothing is changed. */
+  async deleteImpact(id: string) {
+    const t = await this.get(id);
+    const [generalMeetings, sessions, attendanceRecords, live] = await Promise.all([
+      this.prisma.meeting.count({ where: { hostId: id, seriesId: null } }),
+      this.prisma.meeting.count({ where: { hostId: id, seriesId: { not: null }, status: { in: [MeetingStatus.LIVE, MeetingStatus.ENDED] } } }),
+      this.prisma.attendance.count({ where: { meeting: { hostId: id } } }),
+      this.prisma.meeting.count({ where: { hostId: id, status: MeetingStatus.LIVE } }),
+    ]);
+    return { name: t.name, classes: t.classes, participants: t.participants, generalMeetings, heldSessions: sessions, attendanceRecords, live };
+  }
+
+  /**
+   * Deletes a trainer and everything that is theirs: classes with all sessions,
+   * attendance and chat, their general meetings, and their own participant list.
+   * The admin list and other trainers are not touched. Audit entries are kept
+   * (without the link to the account). Refused while one of their meetings is live.
+   */
+  async remove(id: string, actor: SessionUser) {
+    const impact = await this.deleteImpact(id);
+    if (impact.live) throw new BadRequestException(`${impact.name} has a meeting that is live now. End it first, then delete the trainer.`);
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.meeting.deleteMany({ where: { hostId: id } });
+        await tx.meetingSeries.deleteMany({ where: { hostId: id } });
+        await tx.participant.deleteMany({ where: { OR: [{ trainerId: id }, { scope: id }] } });
+        await tx.user.delete({ where: { id } });
+      },
+      { timeout: 120_000 },
+    );
+    await this.prisma.auditLog.create({
+      data: { actorId: actor.id, action: 'trainer.delete', targetType: 'user', targetId: id, metadata: impact as unknown as Prisma.InputJsonValue },
+    });
+    return { deleted: true, ...impact };
+  }
+
   /** Recurring classes created from an admin login, waiting to be given to a trainer. */
   async unassignedClasses() {
     const rows = await this.prisma.meetingSeries.findMany({

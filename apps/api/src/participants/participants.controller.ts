@@ -16,7 +16,15 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import { scopeOf, type SessionUser } from '../auth/auth.service';
-import { AssignClassDto, CreateParticipantDto, DeleteParticipantsDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
+import {
+  AddManyDto,
+  AssignClassDto,
+  CreateParticipantDto,
+  DeleteParticipantsDto,
+  ImportCommitDto,
+  ListParticipantsQuery,
+  UpdateParticipantDto,
+} from './participants.dto';
 import { ParticipantsService } from './participants.service';
 import { parseParticipantSheet } from './sheet-parser';
 
@@ -52,6 +60,13 @@ export class ParticipantsController {
   @HttpCode(200)
   remove(@Body() dto: DeleteParticipantsDto, @CurrentUser() user: SessionUser) {
     return this.participants.remove(dto.participantIds, user);
+  }
+
+  /** Several new people at once. Nothing is saved if any row has a problem; rowErrors says which. */
+  @Post('many')
+  @HttpCode(200)
+  addMany(@Body() dto: AddManyDto, @CurrentUser() user: SessionUser) {
+    return this.participants.addMany(dto.rows, user);
   }
 
   @Post('assign')
