@@ -1,17 +1,5 @@
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 // Field-level format checks (email/mobile) are done by normalize.ts so the
 // form and the importer share one rule set; DTOs only guard shape and size.
@@ -113,4 +101,13 @@ export class ImportCommitDto {
   /** When true, existing participants (matched by email) get name/mobile updated. */
   @IsBoolean()
   updateExisting: boolean;
+}
+
+/** Add people while building a class: new ones are created, known emails are reused. */
+export class AddManyDto {
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => ImportRowDto)
+  rows: ImportRowDto[];
 }

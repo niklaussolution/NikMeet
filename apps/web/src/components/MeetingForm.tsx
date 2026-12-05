@@ -20,6 +20,7 @@ import {
 } from '@/lib/meetings';
 import { Button, Field, inputClass } from '@/components/ui';
 import { ParticipantPicker } from '@/components/ParticipantPicker';
+import { AddNewPeople } from '@/components/AddNewPeople';
 
 /** 'new': admin's one-off meeting. 'newClass': a trainer's recurring class. */
 type Mode = { type: 'new' } | { type: 'newClass' } | { type: 'editMeeting'; meeting: MeetingDetail } | { type: 'editSeries'; series: SeriesDetail };
@@ -53,9 +54,11 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const [days, setDays] = useState<number[]>(series?.daysOfWeek ?? [1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState(series?.startTimeLocal ?? '10:00');
   const [endTime, setEndTime] = useState(series ? addMinutesHm(series.startTimeLocal, series.durationMinutes) : '11:00');
-  // A class runs for one month. Old classes without an end keep '' (until stopped).
-  const initialMonth = series ? (series.endDate ? monthOf(series.endDate) : '') : monthOf(todayYmd());
-  const [month, setMonth] = useState(initialMonth);
+  // A class runs from a start date to an end date; the month pickers fill both.
+  // Old classes made without an end date may keep running until stopped.
+  const openEnded = !!series && !series.endDate;
+  const [startDate, setStartDate] = useState(series?.startDate ?? todayYmd());
+  const [endDate, setEndDate] = useState(series ? (series.endDate ?? '') : monthRange(monthOf(todayYmd())).last);
   const [people, setPeople] = useState<PersonRef[]>(meeting?.invitees ?? series?.invitees ?? []);
   const [waitingRoom, setWaitingRoom] = useState(meeting?.waitingRoomEnabled ?? series?.waitingRoomEnabled ?? true);
   const [chat, setChat] = useState(meeting?.chatEnabled ?? series?.chatEnabled ?? true);
@@ -64,12 +67,26 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false);
 
   const isNew = mode.type === 'new' || mode.type === 'newClass';
+  const fromMonth = monthOf(startDate);
+  const toMonth = endDate ? monthOf(endDate) : '';
+  const fromMonths = [...new Set([fromMonth, ...upcomingMonths(12)])].sort();
+  const toMonths = [...new Set([...(toMonth ? [toMonth] : []), ...upcomingMonths(24)])].sort().filter((m) => m >= fromMonth);
+  function pickFromMonth(m: string) {
+    const first = monthRange(m).first;
+    const s = isNew && first < todayYmd() ? todayYmd() : first;
+    setStartDate(s);
+    if (!endDate || endDate < s) setEndDate(monthRange(m).last);
+  }
+  const pickToMonth = (m: string) => setEndDate(m ? monthRange(m).last : '');
   const toggleDay = (d: number) => setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort()));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (when === 'recurring' && days.length === 0) return setError('Choose at least one day of the week.');
+    if (when === 'recurring' && !startDate) return setError('Choose the start date.');
+    if (when === 'recurring' && !endDate && !openEnded) return setError('Choose the end date.');
+    if (when === 'recurring' && endDate && endDate < startDate) return setError('The end date is before the start date.');
     const classMinutes = minutesBetween(startTime, endTime);
     if (when === 'recurring' && classMinutes < 5) return setError('The end time must be after the start time.');
     if (when === 'recurring' && classMinutes > 600) return setError('A class can be at most 10 hours long.');
@@ -92,8 +109,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             ...common,
             daysOfWeek: days,
             startTime,
-            // Only when the month was changed: old classes without an end keep running.
-            ...(month !== initialMonth ? (month ? { startDate: monthRange(month).first, endDate: monthRange(month).last } : { endDate: null }) : {}),
+            startDate,
+            endDate: endDate || null,
           }),
         });
         router.push(`/classes/${mode.series.id}`);
@@ -114,8 +131,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             kind,
             daysOfWeek: days,
             startTime,
-            startDate: monthRange(month).first < todayYmd() ? todayYmd() : monthRange(month).first,
-            endDate: monthRange(month).last,
+            startDate,
+            endDate,
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           }),
         });
@@ -233,24 +250,44 @@ export function MeetingForm({ mode }: { mode: Mode }) {
                 </button>
               </div>
             </div>
-            <Field label="Month" hint="Sessions are made on the chosen days of this month.">
-              <select className={inputClass} value={month} onChange={(e) => setMonth(e.target.value)} required={isNew}>
-                {initialMonth === '' && <option value="">Every month, until I stop the class</option>}
-                {[...new Set([...(initialMonth ? [initialMonth] : []), ...upcomingMonths(12)])].sort().map((m) => (
+            <Field label="Start month">
+              <select className={inputClass} value={fromMonth} onChange={(e) => pickFromMonth(e.target.value)}>
+                {fromMonths.map((m) => (
                   <option key={m} value={m}>
                     {monthLabel(m)}
                   </option>
                 ))}
               </select>
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Start time">
-                <input type="time" className={inputClass} value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
-              </Field>
-              <Field label="End time">
-                <input type="time" className={inputClass} value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
-              </Field>
-            </div>
+            <Field label="End month">
+              <select className={inputClass} value={toMonth} onChange={(e) => pickToMonth(e.target.value)}>
+                {openEnded && <option value="">No end, until I stop the class</option>}
+                {toMonths.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Class start date">
+              <input
+                type="date"
+                className={inputClass}
+                value={startDate}
+                min={isNew ? todayYmd() : undefined}
+                onChange={(e) => setStartDate(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="Class end date" hint={openEnded && !endDate ? 'Empty: the class repeats until you stop it.' : undefined}>
+              <input type="date" className={inputClass} value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} required={!openEnded} />
+            </Field>
+            <Field label="Start time">
+              <input type="time" className={inputClass} value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+            </Field>
+            <Field label="End time">
+              <input type="time" className={inputClass} value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+            </Field>
           </>
         )}
 
@@ -267,6 +304,9 @@ export function MeetingForm({ mode }: { mode: Mode }) {
           People on this list get attendance. Anyone else who opens the link can ask to join as an unlisted guest, without attendance.
         </p>
         <ParticipantPicker value={people} onChange={setPeople} />
+        <div className="mt-4">
+          <AddNewPeople onAdd={(added) => setPeople((cur) => [...cur, ...added.filter((p) => !cur.some((c) => c.id === p.id))])} />
+        </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">

@@ -214,6 +214,55 @@ export class ParticipantsService {
     return { summary, rows: preview };
   }
 
+  /**
+   * Adds people from the class form. Rows with a known email reuse that
+   * participant (their details are not changed); others are created.
+   * Returns the active participants to select, and why any row was skipped.
+   */
+  async addMany(rows: { name: string; email: string; mobile?: string }[], actor: SessionUser) {
+    const scope = scopeOf(actor);
+    const skipped: { row: number; name: string; email: string; reason: string }[] = [];
+    const valid: { name: string; email: string; mobile: string | null }[] = [];
+    const seen = new Set<string>();
+    rows.forEach((r, i) => {
+      const name = normalizeName(r.name);
+      const email = normalizeEmail(r.email);
+      const mobile = normalizeMobile(r.mobile);
+      const errors = validateParticipantFields(name, email, mobile);
+      if (Object.keys(errors).length) return skipped.push({ row: i + 1, name, email, reason: Object.values(errors).join(', ') });
+      if (seen.has(email)) return skipped.push({ row: i + 1, name, email, reason: 'Same email as an earlier row' });
+      seen.add(email);
+      valid.push({ name, email, mobile: mobile || null });
+    });
+    if (!valid.length) return { people: [], created: 0, existing: 0, skipped };
+
+    const emails = valid.map((v) => v.email);
+    const before = await this.prisma.participant.findMany({ where: { scope, email: { in: emails } }, select: { email: true } });
+    const known = new Set(before.map((b) => b.email));
+    const created = await this.prisma.participant.createMany({
+      data: valid.filter((v) => !known.has(v.email)).map((v) => ({ ...v, createdById: actor.id, ...listOf(actor) })),
+      skipDuplicates: true,
+    });
+    const all = await this.prisma.participant.findMany({
+      where: { scope, email: { in: emails } },
+      select: { id: true, name: true, email: true, mobile: true, isActive: true },
+    });
+    for (const p of all.filter((x) => !x.isActive)) {
+      skipped.push({ row: emails.indexOf(p.email) + 1, name: p.name, email: p.email, reason: 'Turned off in your participant list' });
+    }
+    if (created.count) await this.audit(actor, 'participant.add-many', null, { created: created.count, rows: rows.length });
+    const order = new Map(emails.map((e, i) => [e, i]));
+    return {
+      people: all
+        .filter((p) => p.isActive)
+        .sort((a, b) => order.get(a.email)! - order.get(b.email)!)
+        .map(({ isActive: _isActive, ...p }) => p),
+      created: created.count,
+      existing: known.size,
+      skipped: skipped.sort((a, b) => a.row - b.row),
+    };
+  }
+
   /** Writes reviewed rows. Every row is re-validated server-side. */
   async commitImport(dto: ImportCommitDto, actor: SessionUser) {
     const seen = new Set<string>();

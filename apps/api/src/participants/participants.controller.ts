@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import { scopeOf, type SessionUser } from '../auth/auth.service';
-import { CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
+import { AddManyDto, CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
 import { ParticipantsService } from './participants.service';
 import { parseParticipantSheet } from './sheet-parser';
 
@@ -42,6 +42,13 @@ export class ParticipantsController {
   @Post()
   create(@Body() dto: CreateParticipantDto, @CurrentUser() user: SessionUser) {
     return this.participants.create(dto, user);
+  }
+
+  /** Creates the new people and returns everyone (new and existing) to put on a class list. */
+  @Post('add-many')
+  @HttpCode(200)
+  addMany(@Body() dto: AddManyDto, @CurrentUser() user: SessionUser) {
+    return this.participants.addMany(dto.rows, user);
   }
 
   @Patch(':id')
