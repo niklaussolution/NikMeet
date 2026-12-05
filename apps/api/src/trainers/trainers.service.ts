@@ -4,6 +4,8 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import type { SessionUser } from '../auth/auth.service';
 import { CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
+import { generateJoinCode } from '../meetings/join-code';
+import { DEFAULT_TIMEZONE } from '../meetings/meetings.service';
 
 const trainerSelect = {
   id: true,
@@ -35,19 +37,54 @@ export class TrainersService {
     }));
   }
 
+  /**
+   * Classes the admin names for a trainer. Only the name is set: with no days
+   * chosen, no sessions are made until the trainer sets the schedule. The admin
+   * can already put participants in them.
+   */
+  private async addClasses(tx: Prisma.TransactionClient, trainerId: string, titles: string[] = []) {
+    const names = [...new Set(titles.map((t) => t.trim()).filter(Boolean))];
+    const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+    for (const title of names) {
+      let joinCode = '';
+      for (let i = 0; i < 10 && !joinCode; i++) {
+        const code = generateJoinCode();
+        const [m, s] = await Promise.all([
+          tx.meeting.findUnique({ where: { joinCode: code }, select: { id: true } }),
+          tx.meetingSeries.findUnique({ where: { joinCode: code }, select: { id: true } }),
+        ]);
+        if (!m && !s) joinCode = code;
+      }
+      if (!joinCode) throw new Error('Could not generate a unique join code');
+      await tx.meetingSeries.create({
+        data: {
+          title,
+          kind: 'CLASS',
+          hostId: trainerId,
+          daysOfWeek: [],
+          startTimeLocal: '10:00',
+          durationMinutes: 60,
+          timezone: process.env.APP_TIMEZONE ?? DEFAULT_TIMEZONE,
+          startDate: today,
+          joinCode,
+        },
+      });
+    }
+    return names;
+  }
+
   async create(dto: CreateTrainerDto, actor: SessionUser) {
     const email = dto.email.trim().toLowerCase();
     try {
-      const t = await this.prisma.user.create({
-        data: {
-          name: dto.name.trim(),
-          email,
-          role: UserRole.TRAINER,
-          passwordHash: await bcrypt.hash(dto.password, 12),
-        },
-        select: { id: true },
+      const passwordHash = await bcrypt.hash(dto.password, 12);
+      const { t, classes } = await this.prisma.$transaction(async (tx) => {
+        const t = await tx.user.create({
+          data: { name: dto.name.trim(), email, role: UserRole.TRAINER, passwordHash },
+          select: { id: true },
+        });
+        return { t, classes: await this.addClasses(tx, t.id, dto.classes) };
       });
-      await this.audit(actor, 'trainer.create', t.id, { email });
+      await this.audit(actor, 'trainer.create', t.id, { email, classes });
       return this.get(t.id);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -62,19 +99,20 @@ export class TrainersService {
 
   async update(id: string, dto: UpdateTrainerDto, actor: SessionUser) {
     await this.get(id);
-    await this.prisma.user.update({
-      where: { id },
-      data: {
-        name: dto.name?.trim(),
-        isActive: dto.isActive,
-        passwordHash: dto.password ? await bcrypt.hash(dto.password, 12) : undefined,
-      },
+    const passwordHash = dto.password ? await bcrypt.hash(dto.password, 12) : undefined;
+    const classes = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: { name: dto.name?.trim(), isActive: dto.isActive, passwordHash },
+      });
+      return this.addClasses(tx, id, dto.newClasses);
     });
     // Never log the password itself.
     await this.audit(actor, 'trainer.update', id, {
       name: dto.name,
       isActive: dto.isActive,
       passwordReset: !!dto.password,
+      newClasses: classes,
     });
     return this.get(id);
   }

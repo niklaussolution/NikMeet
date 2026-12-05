@@ -150,10 +150,17 @@ export class ParticipantsService {
   async classes(actor: SessionUser) {
     const list = await this.prisma.meetingSeries.findMany({
       where: actor.role === 'TRAINER' ? { hostId: actor.id } : {},
-      select: { id: true, title: true, isActive: true, host: { select: { name: true, role: true } } },
+      select: { id: true, title: true, isActive: true, daysOfWeek: true, host: { select: { name: true, role: true } } },
       orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
     });
-    return list.map((s) => ({ id: s.id, title: s.title, isActive: s.isActive, trainer: s.host.role === 'TRAINER' ? s.host.name : null }));
+    return list.map((s) => ({
+      id: s.id,
+      title: s.title,
+      isActive: s.isActive,
+      trainer: s.host.role === 'TRAINER' ? s.host.name : null,
+      // Named by the admin, schedule not set by the trainer yet.
+      scheduled: s.daysOfWeek.length > 0,
+    }));
   }
 
   /** Checks the class before anything is written: a trainer's own, or any class for an admin; it must be running. */

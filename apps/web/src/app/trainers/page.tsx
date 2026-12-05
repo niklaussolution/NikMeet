@@ -283,6 +283,8 @@ function TrainerDialog({ target, onClose, onSaved }: { target: Trainer | 'new' |
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
+  /** Class names to create for this trainer; they fill in days, months and times. */
+  const [classNames, setClassNames] = useState<string[]>(['']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -293,6 +295,7 @@ function TrainerDialog({ target, onClose, onSaved }: { target: Trainer | 'new' |
     setEmail(target === 'new' ? '' : target.email);
     setPassword('');
     setShow(false);
+    setClassNames(['']);
     setError(null);
     setFieldErrors({});
     setBusy(false);
@@ -305,19 +308,21 @@ function TrainerDialog({ target, onClose, onSaved }: { target: Trainer | 'new' |
     setBusy(true);
     setError(null);
     setFieldErrors({});
+    const classes = classNames.map((c) => c.trim()).filter(Boolean);
+    const madeClasses = classes.length ? ` ${classes.length} class${classes.length === 1 ? ' was' : 'es were'} created for them to set up.` : '';
     try {
       if (target === 'new') {
         await api('/trainers', {
           method: 'POST',
-          body: JSON.stringify({ name, email, password }),
+          body: JSON.stringify({ name, email, password, classes }),
         });
-        onSaved(`${name} was added. Share the email and password with them; they sign in on the usual login page.`);
+        onSaved(`${name} was added. Share the email and password with them; they sign in on the usual login page.${madeClasses}`);
       } else {
         await api(`/trainers/${target.id}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name, ...(password ? { password } : {}) }),
+          body: JSON.stringify({ name, ...(password ? { password } : {}), newClasses: classes }),
         });
-        onSaved(password ? `${name}'s password was changed. Share the new one with them.` : `${name} was updated.`);
+        onSaved((password ? `${name}'s password was changed. Share the new one with them.` : `${name} was updated.`) + madeClasses);
       }
     } catch (err) {
       if (err instanceof ApiError) setFieldErrors(err.fieldErrors);
@@ -355,6 +360,42 @@ function TrainerDialog({ target, onClose, onSaved }: { target: Trainer | 'new' |
             </Button>
           </div>
         </Field>
+        <div>
+          <span className="mb-1 block text-sm font-medium">{isNew ? 'Classes' : 'Add classes'}</span>
+          <p className="mb-2 text-xs text-slate-500">
+            Optional. Name the classes this trainer will run{!isNew && target ? ` (they have ${target.classes} now)` : ''}. You can put participants in them
+            right away; the trainer sets the days, months and times.
+          </p>
+          <div className="space-y-2">
+            {classNames.map((c, i) => (
+              <div key={i} className="flex gap-2">
+                <input
+                  className={inputClass}
+                  value={c}
+                  onChange={(e) => setClassNames((cur) => cur.map((x, j) => (j === i ? e.target.value : x)))}
+                  maxLength={150}
+                  placeholder="e.g. Java Batch A"
+                  aria-label={`Class name ${i + 1}`}
+                />
+                {classNames.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setClassNames((cur) => cur.filter((_, j) => j !== i))}
+                    aria-label={`Remove class name ${i + 1}`}
+                    className="shrink-0 rounded-md px-2 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {classNames.length < 30 && (
+            <button type="button" onClick={() => setClassNames((cur) => [...cur, ''])} className="mt-2 text-sm font-medium text-brand-600 hover:underline">
+              + Add class
+            </button>
+          )}
+        </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>

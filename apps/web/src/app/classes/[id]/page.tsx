@@ -10,7 +10,7 @@ import { ClassStudents } from '@/components/ClassStudents';
 import { PastSessions } from '@/components/PastSessions';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
-import { describeSeries, formatDateTime, formatTime, monthLabel, monthOf, SeriesDetail, statusInfo } from '@/lib/meetings';
+import { describeMonths, describeSeries, isScheduled, formatDateTime, formatTime, SeriesDetail, statusInfo } from '@/lib/meetings';
 
 export default function ClassPage() {
   return (
@@ -64,6 +64,15 @@ function ClassView() {
         ← Classes
       </Link>
 
+      {!isScheduled(s) && s.isActive && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>This class was created by your admin. Set its days, months and times; sessions start once you save.</span>
+          <Link href={`/classes/${s.id}/edit`}>
+            <Button>Set schedule</Button>
+          </Link>
+        </div>
+      )}
+
       {justCreated && (
         <div className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           Class created. Share the link below once; students use the same link for every class.
@@ -80,12 +89,8 @@ function ClassView() {
           </div>
           <p className="mt-1 text-slate-600">{describeSeries(s)}</p>
           <p className="mt-0.5 text-sm text-slate-500">
-            {!s.endDate
-              ? `From ${s.startDate}, every month until stopped`
-              : monthOf(s.startDate) === monthOf(s.endDate)
-                ? monthLabel(monthOf(s.endDate))
-                : `${monthLabel(monthOf(s.startDate))} – ${monthLabel(monthOf(s.endDate))}`}{' '}
-            · {s.timezone} · Host {s.host.name}
+            {describeMonths(s) && `${describeMonths(s)} · `}
+            {s.timezone} · Host {s.host.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

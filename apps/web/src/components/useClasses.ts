@@ -9,9 +9,12 @@ export interface ClassOption {
   isActive: boolean;
   /** Whose class it is (shown to admins); null for a class still on the admin side. */
   trainer: string | null;
+  /** False while the trainer has not set the class's days and times. */
+  scheduled?: boolean;
 }
 
-export const classLabel = (c: { title: string; trainer?: string | null }) => (c.trainer ? `${c.title} · ${c.trainer}` : c.title);
+export const classLabel = (c: { title: string; trainer?: string | null; scheduled?: boolean }) =>
+  (c.trainer ? `${c.title} · ${c.trainer}` : c.title) + (c.scheduled === false ? ' (schedule not set)' : '');
 
 /**
  * Classes to put people in and to filter by: a trainer's own classes, or every

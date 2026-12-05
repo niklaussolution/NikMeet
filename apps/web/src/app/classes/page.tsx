@@ -7,7 +7,7 @@ import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { DeleteDialog, TrashButton } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
-import { describeSeries, formatDateTime, SeriesListItem } from '@/lib/meetings';
+import { describeDays, describeMonths, describeTimes, formatDateTime, isScheduled, SeriesListItem } from '@/lib/meetings';
 
 /** Trainer's home: their recurring classes. */
 export default function ClassesPage() {
@@ -83,15 +83,30 @@ function ClassesList() {
         >
           <div className="flex items-start justify-between gap-3">
             <h3 className="font-semibold">{s.title}</h3>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-              {s.isActive ? 'Active' : 'Stopped'}
-            </span>
+            {!isScheduled(s) && s.isActive ? (
+              <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Set schedule</span>
+            ) : (
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
+              >
+                {s.isActive ? 'Active' : 'Stopped'}
+              </span>
+            )}
           </div>
-          <p className="mt-1 text-sm text-slate-600">{describeSeries(s)}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {s._count.invitees} students
-            {s.endDate ? ` · until ${s.endDate}` : ''}
-          </p>
+          {isScheduled(s) ? (
+            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+              <dt className="text-slate-500">Days</dt>
+              <dd className="text-slate-700">{describeDays(s.daysOfWeek)}</dd>
+              <dt className="text-slate-500">Months</dt>
+              <dd className="text-slate-700">{describeMonths(s)}</dd>
+              <dt className="text-slate-500">Time</dt>
+              <dd className="text-slate-700">{describeTimes(s)}</dd>
+              <dt className="text-slate-500">Students</dt>
+              <dd className="text-slate-700">{s._count.invitees}</dd>
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-slate-600">Created by your admin · {s._count.invitees} students. Open it to set the days, months and times.</p>
+          )}
           <div className="mt-4 flex items-center justify-between gap-3">
             <span className="text-xs text-slate-500">{s.nextSession ? `Next: ${formatDateTime(s.nextSession.scheduledStart)}` : 'No upcoming session'}</span>
             <span className="flex items-center gap-1">

@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class CreateTrainerDto {
   @IsString()
@@ -14,6 +14,14 @@ export class CreateTrainerDto {
   @MinLength(8, { message: 'The password needs at least 8 characters.' })
   @MaxLength(200)
   password: string;
+
+  /** Class names to create for the trainer; they set each class's schedule. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(150, { each: true })
+  classes?: string[];
 }
 
 export class UpdateTrainerDto {
@@ -33,6 +41,14 @@ export class UpdateTrainerDto {
   @MinLength(8, { message: 'The password needs at least 8 characters.' })
   @MaxLength(200)
   password?: string;
+
+  /** More class names to create for the trainer. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(150, { each: true })
+  newClasses?: string[];
 }
 
 export class AssignClassDto {

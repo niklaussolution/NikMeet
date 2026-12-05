@@ -56,14 +56,16 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const showPeople = !isTrainer;
   const [start, setStart] = useState(meeting ? toLocalInput(meeting.scheduledStart) : toLocalInput(nextHalfHour()));
   const [duration, setDuration] = useState(initialDuration);
-  const [days, setDays] = useState<number[]>(series?.daysOfWeek ?? [1, 2, 3, 4, 5]);
+  // A class the admin only named has no schedule yet: the trainer fills it in like a new class.
+  const isDraft = !!series && series.daysOfWeek.length === 0;
+  const [days, setDays] = useState<number[]>(series && !isDraft ? series.daysOfWeek : [1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState(series?.startTimeLocal ?? '10:00');
   const [endTime, setEndTime] = useState(series ? addMinutesHm(series.startTimeLocal, series.durationMinutes) : '11:00');
   // A class runs from a start date to an end date; the month pickers fill both.
   // Old classes made without an end date may keep running until stopped.
-  const openEnded = !!series && !series.endDate;
-  const [startDate, setStartDate] = useState(series?.startDate ?? todayYmd());
-  const [endDate, setEndDate] = useState(series ? (series.endDate ?? '') : monthRange(monthOf(todayYmd())).last);
+  const openEnded = !!series && !series.endDate && !isDraft;
+  const [startDate, setStartDate] = useState(series && !isDraft ? series.startDate : todayYmd());
+  const [endDate, setEndDate] = useState(series && !isDraft ? (series.endDate ?? '') : monthRange(monthOf(todayYmd())).last);
   const [people, setPeople] = useState<PersonRef[]>(meeting?.invitees ?? series?.invitees ?? []);
   const [waitingRoom, setWaitingRoom] = useState(meeting?.waitingRoomEnabled ?? series?.waitingRoomEnabled ?? true);
   const [chat, setChat] = useState(meeting?.chatEnabled ?? series?.chatEnabled ?? true);
@@ -78,7 +80,7 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const toMonths = [...new Set([...(toMonth ? [toMonth] : []), ...upcomingMonths(24)])].sort().filter((m) => m >= fromMonth);
   function pickFromMonth(m: string) {
     const first = monthRange(m).first;
-    const s = isNew && first < todayYmd() ? todayYmd() : first;
+    const s = (isNew || isDraft) && first < todayYmd() ? todayYmd() : first;
     setStartDate(s);
     if (!endDate || endDate < s) setEndDate(monthRange(m).last);
   }
@@ -280,7 +282,7 @@ export function MeetingForm({ mode }: { mode: Mode }) {
                 type="date"
                 className={inputClass}
                 value={startDate}
-                min={isNew ? todayYmd() : undefined}
+                min={isNew || isDraft ? todayYmd() : undefined}
                 onChange={(e) => setStartDate(e.target.value)}
                 required
               />

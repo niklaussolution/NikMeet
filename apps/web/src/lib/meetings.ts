@@ -108,7 +108,11 @@ export function describeDays(days: number[]): string {
   return sorted.map((d) => DAY_SHORT[d]).join(', ');
 }
 
+/** False for a class the admin only named: no days, months or times yet, so no sessions. */
+export const isScheduled = (s: Pick<SeriesSummary, 'daysOfWeek'>) => s.daysOfWeek.length > 0;
+
 export function describeSeries(s: Pick<SeriesSummary, 'daysOfWeek' | 'startTimeLocal' | 'durationMinutes'>): string {
+  if (!isScheduled(s)) return 'Schedule not set yet';
   return `${describeDays(s.daysOfWeek)} · ${formatHm(s.startTimeLocal)} – ${formatHm(addMinutesHm(s.startTimeLocal, s.durationMinutes))}`;
 }
 
@@ -176,4 +180,19 @@ export function minutesBetween(from: string, to: string): number {
   const [fh, fm] = from.split(':').map(Number);
   const [th, tm] = to.split(':').map(Number);
   return th * 60 + tm - (fh * 60 + fm);
+}
+
+/** "December 2026", "December 2026 – March 2027", or "From 2026-12-01, every month until stopped". Empty when not scheduled. */
+export function describeMonths(s: Pick<SeriesSummary, 'daysOfWeek' | 'startDate' | 'endDate'>): string {
+  if (!isScheduled(s)) return '';
+  if (!s.endDate) return `From ${s.startDate}, every month until stopped`;
+  const from = monthOf(s.startDate);
+  const to = monthOf(s.endDate);
+  return from === to ? monthLabel(to) : `${monthLabel(from)} – ${monthLabel(to)}`;
+}
+
+/** "10:00 AM – 11:30 AM", or empty when not scheduled. */
+export function describeTimes(s: Pick<SeriesSummary, 'daysOfWeek' | 'startTimeLocal' | 'durationMinutes'>): string {
+  if (!isScheduled(s)) return '';
+  return `${formatHm(s.startTimeLocal)} – ${formatHm(addMinutesHm(s.startTimeLocal, s.durationMinutes))}`;
 }
