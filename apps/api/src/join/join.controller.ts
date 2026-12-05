@@ -12,57 +12,38 @@ import {
   Req,
   UnauthorizedException,
   UseGuards,
-} from "@nestjs/common";
-import { Throttle } from "@nestjs/throttler";
-import type { Request } from "express";
-import { JOIN_CODE_RE } from "../meetings/join-code";
-import { LivekitService } from "../livekit/livekit.service";
-import {
-  AttendeeClaims,
-  AttendeeGuard,
-  CurrentAttendee,
-} from "./attendee.guard";
-import {
-  AttendeeIdsDto,
-  ChatDto,
-  HandDto,
-  JoinRequestDto,
-  LiveSettingsDto,
-  MuteDto,
-  RoleDto,
-  SpotlightDto,
-} from "./join.dto";
-import { LiveService } from "./live.service";
-import {
-  CurrentMember,
-  Member,
-  MeetingAccessGuard,
-  MeetingRoles,
-} from "./meeting-access.guard";
-import { JoinService } from "./join.service";
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { JOIN_CODE_RE } from '../meetings/join-code';
+import { LivekitService } from '../livekit/livekit.service';
+import { AttendeeClaims, AttendeeGuard, CurrentAttendee } from './attendee.guard';
+import { AttendeeIdsDto, ChatDto, HandDto, JoinRequestDto, LiveSettingsDto, MuteDto, RoleDto, SpotlightDto } from './join.dto';
+import { LiveService } from './live.service';
+import { CurrentMember, Member, MeetingAccessGuard, MeetingRoles } from './meeting-access.guard';
+import { JoinService } from './join.service';
 
 /** Endpoints used by participants (no login). */
-@Controller("public")
+@Controller('public')
 export class PublicJoinFlowController {
   constructor(private readonly join: JoinService) {}
 
-  @Post("join/:code/request")
+  @Post('join/:code/request')
   @HttpCode(200)
   @Throttle({ default: { limit: 40, ttl: 60_000 } }) // per IP: a class joining from one network
-  request(@Param("code") code: string, @Body() dto: JoinRequestDto) {
+  request(@Param('code') code: string, @Body() dto: JoinRequestDto) {
     const c = String(code).trim().toLowerCase();
-    if (!JOIN_CODE_RE.test(c))
-      throw new BadRequestException("This meeting link is not valid.");
+    if (!JOIN_CODE_RE.test(c)) throw new BadRequestException('This meeting link is not valid.');
     return this.join.requestJoin(c, dto);
   }
 
-  @Get("attendee/status")
+  @Get('attendee/status')
   @UseGuards(AttendeeGuard)
   status(@CurrentAttendee() a: AttendeeClaims) {
     return this.join.attendeeStatus(a.sub);
   }
 
-  @Post("attendee/media-token")
+  @Post('attendee/media-token')
   @HttpCode(200)
   @UseGuards(AttendeeGuard)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
@@ -76,7 +57,7 @@ export class PublicJoinFlowController {
  * allowed, an admitted co-host/participant (Bearer join token) - see
  * MeetingAccessGuard.
  */
-@Controller("meetings/:id")
+@Controller('meetings/:id')
 @UseGuards(MeetingAccessGuard)
 export class MeetingControlController {
   constructor(
@@ -86,128 +67,106 @@ export class MeetingControlController {
 
   // Host only -------------------------------------------------------------
 
-  @Post("host-join")
+  @Post('host-join')
   @HttpCode(200)
-  @MeetingRoles("HOST")
-  hostJoin(@Param("id") id: string, @CurrentMember() m: Member) {
+  @MeetingRoles('HOST')
+  hostJoin(@Param('id') id: string, @CurrentMember() m: Member) {
     return this.join.hostJoin(id, m);
   }
 
-  @Post("end")
+  @Post('end')
   @HttpCode(200)
-  @MeetingRoles("HOST")
-  end(@Param("id") id: string, @CurrentMember() m: Member) {
+  @MeetingRoles('HOST')
+  end(@Param('id') id: string, @CurrentMember() m: Member) {
     return this.join.endMeeting(id, m);
   }
 
-  @Post("live/settings")
+  @Post('live/settings')
   @HttpCode(200)
-  @MeetingRoles("HOST")
+  @MeetingRoles('HOST')
   settings(@CurrentMember() m: Member, @Body() dto: LiveSettingsDto) {
     return this.live.updateSettings(m, dto);
   }
 
-  @Post("live/spotlight")
+  @Post('live/spotlight')
   @HttpCode(200)
-  @MeetingRoles("HOST", "COHOST")
+  @MeetingRoles('HOST', 'COHOST')
   spotlight(@CurrentMember() m: Member, @Body() dto: SpotlightDto) {
     return this.live.setSpotlight(m, dto.identity ?? null);
   }
 
-  @Post("live/mute-all")
+  @Post('live/mute-all')
   @HttpCode(200)
-  @MeetingRoles("HOST")
+  @MeetingRoles('HOST')
   muteAll(@CurrentMember() m: Member) {
     return this.live.muteAll(m);
   }
 
-  @Post("live/attendees/:attendeeId/mute")
+  @Post('live/attendees/:attendeeId/mute')
   @HttpCode(200)
-  @MeetingRoles("HOST")
-  mute(
-    @CurrentMember() m: Member,
-    @Param("attendeeId", ParseUUIDPipe) attendeeId: string,
-    @Body() dto: MuteDto,
-  ) {
+  @MeetingRoles('HOST')
+  mute(@CurrentMember() m: Member, @Param('attendeeId', ParseUUIDPipe) attendeeId: string, @Body() dto: MuteDto) {
     return this.live.mute(m, attendeeId, dto.kind);
   }
 
-  @Post("live/attendees/:attendeeId/remove")
+  @Post('live/attendees/:attendeeId/remove')
   @HttpCode(200)
-  @MeetingRoles("HOST")
-  remove(
-    @CurrentMember() m: Member,
-    @Param("attendeeId", ParseUUIDPipe) attendeeId: string,
-  ) {
+  @MeetingRoles('HOST')
+  remove(@CurrentMember() m: Member, @Param('attendeeId', ParseUUIDPipe) attendeeId: string) {
     return this.live.remove(m, attendeeId);
   }
 
-  @Post("live/attendees/:attendeeId/role")
+  @Post('live/attendees/:attendeeId/role')
   @HttpCode(200)
-  @MeetingRoles("HOST")
-  role(
-    @CurrentMember() m: Member,
-    @Param("attendeeId", ParseUUIDPipe) attendeeId: string,
-    @Body() dto: RoleDto,
-  ) {
+  @MeetingRoles('HOST')
+  role(@CurrentMember() m: Member, @Param('attendeeId', ParseUUIDPipe) attendeeId: string, @Body() dto: RoleDto) {
     return this.live.setRole(m, attendeeId, dto.role);
   }
 
   // Host and co-hosts ------------------------------------------------------
 
-  @Get("roster")
-  @MeetingRoles("HOST", "COHOST")
-  roster(@Param("id") id: string) {
+  @Get('roster')
+  @MeetingRoles('HOST', 'COHOST')
+  roster(@Param('id') id: string) {
     return this.join.roster(id);
   }
 
-  @Post("admit")
+  @Post('admit')
   @HttpCode(200)
-  @MeetingRoles("HOST", "COHOST")
-  admit(
-    @Param("id") id: string,
-    @Body() dto: AttendeeIdsDto,
-    @CurrentMember() m: Member,
-  ) {
-    return this.join.setAdmission(id, dto.attendeeIds, "ADMITTED", m);
+  @MeetingRoles('HOST', 'COHOST')
+  admit(@Param('id') id: string, @Body() dto: AttendeeIdsDto, @CurrentMember() m: Member) {
+    return this.join.setAdmission(id, dto.attendeeIds, 'ADMITTED', m);
   }
 
-  @Post("deny")
+  @Post('deny')
   @HttpCode(200)
-  @MeetingRoles("HOST", "COHOST")
-  deny(
-    @Param("id") id: string,
-    @Body() dto: AttendeeIdsDto,
-    @CurrentMember() m: Member,
-  ) {
-    return this.join.setAdmission(id, dto.attendeeIds, "DENIED", m);
+  @MeetingRoles('HOST', 'COHOST')
+  deny(@Param('id') id: string, @Body() dto: AttendeeIdsDto, @CurrentMember() m: Member) {
+    return this.join.setAdmission(id, dto.attendeeIds, 'DENIED', m);
   }
 
-  @Post("live/attendees/:attendeeId/lower-hand")
+  @Post('live/attendees/:attendeeId/lower-hand')
   @HttpCode(200)
-  @MeetingRoles("HOST", "COHOST")
-  lowerHand(
-    @CurrentMember() m: Member,
-    @Param("attendeeId", ParseUUIDPipe) attendeeId: string,
-  ) {
+  @MeetingRoles('HOST', 'COHOST')
+  lowerHand(@CurrentMember() m: Member, @Param('attendeeId', ParseUUIDPipe) attendeeId: string) {
     return this.live.lowerHand(m, attendeeId);
   }
 
   // Everyone in the meeting ---------------------------------------------------
 
-  @Get("live/chat")
-  chat(@Param("id") id: string) {
+  @Get('live/chat')
+  chat(@Param('id') id: string) {
     return this.live.chatHistory(id);
   }
 
-  @Post("live/chat")
+  @Post('live/chat')
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   sendChat(@CurrentMember() m: Member, @Body() dto: ChatDto) {
     return this.live.sendChat(m, dto.body);
   }
 
-  @Post("live/hand")
+  @Post('live/hand')
   @HttpCode(200)
   hand(@CurrentMember() m: Member, @Body() dto: HandDto) {
     return this.live.setOwnHand(m, dto.raised);
@@ -215,7 +174,7 @@ export class MeetingControlController {
 }
 
 /** LiveKit server → API events. Signature-verified; body must be the raw text. */
-@Controller("webhooks")
+@Controller('webhooks')
 export class LivekitWebhookController {
   private readonly log = new Logger(LivekitWebhookController.name);
   constructor(
@@ -223,10 +182,10 @@ export class LivekitWebhookController {
     private readonly join: JoinService,
   ) {}
 
-  @Post("livekit")
+  @Post('livekit')
   @HttpCode(200)
-  async receive(@Req() req: Request, @Headers("authorization") auth?: string) {
-    const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
+  async receive(@Req() req: Request, @Headers('authorization') auth?: string) {
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
     let event;
     try {
       event = await this.livekit.receiveWebhook(raw, auth);

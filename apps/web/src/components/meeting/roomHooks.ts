@@ -1,22 +1,9 @@
-"use client";
+'use client';
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  useDataChannel,
-  useLocalParticipant,
-  useParticipantAttribute,
-  useRoomContext,
-  useRoomInfo,
-} from "@livekit/components-react";
-import { RoomEvent } from "livekit-client";
-import type { AttendeeRole, Roster } from "@/lib/live";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useDataChannel, useLocalParticipant, useParticipantAttribute, useRoomContext, useRoomInfo } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
+import type { AttendeeRole, Roster } from '@/lib/live';
 
 /** Calls /meetings/:id/... as the current person (host cookie or attendee token). */
 export interface RoomApi {
@@ -28,7 +15,7 @@ export const RoomApiContext = createContext<RoomApi | null>(null);
 
 export function useRoomApi(): RoomApi {
   const v = useContext(RoomApiContext);
-  if (!v) throw new Error("RoomApiContext missing");
+  if (!v) throw new Error('RoomApiContext missing');
   return v;
 }
 
@@ -47,7 +34,7 @@ export function useRoomState(): RoomState {
     return {
       chatEnabled: s.chatEnabled !== false,
       locked: s.locked === true,
-      spotlight: typeof s.spotlight === "string" ? s.spotlight : null,
+      spotlight: typeof s.spotlight === 'string' ? s.spotlight : null,
     };
   } catch {
     return { chatEnabled: true, locked: false, spotlight: null };
@@ -57,10 +44,10 @@ export function useRoomState(): RoomState {
 /** My current role; the server updates it live when the host promotes or demotes me. */
 export function useMyRole(): AttendeeRole {
   const { localParticipant } = useLocalParticipant();
-  const role = useParticipantAttribute("role", {
+  const role = useParticipantAttribute('role', {
     participant: localParticipant,
   });
-  return (role as AttendeeRole) || "PARTICIPANT";
+  return (role as AttendeeRole) || 'PARTICIPANT';
 }
 
 /** identity → value of one attribute, for everyone in the room (kept live). */
@@ -70,20 +57,11 @@ export function useAttributeMap(key: string): Record<string, string> {
   useEffect(() => {
     const compute = () => {
       const m: Record<string, string> = {};
-      for (const p of [
-        room.localParticipant,
-        ...room.remoteParticipants.values(),
-      ])
-        m[p.identity] = p.attributes?.[key] ?? "";
+      for (const p of [room.localParticipant, ...room.remoteParticipants.values()]) m[p.identity] = p.attributes?.[key] ?? '';
       setMap(m);
     };
     compute();
-    const events = [
-      RoomEvent.ParticipantAttributesChanged,
-      RoomEvent.ParticipantConnected,
-      RoomEvent.ParticipantDisconnected,
-      RoomEvent.Connected,
-    ] as const;
+    const events = [RoomEvent.ParticipantAttributesChanged, RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.Connected] as const;
     events.forEach((e) => room.on(e, compute));
     return () => {
       events.forEach((e) => room.off(e, compute));
@@ -105,13 +83,10 @@ export interface ChatMessage {
  * Chat history + live messages. Messages arrive only from the server (a data
  * packet without a sending participant), so nobody can fake one from a client.
  */
-export function useChat(
-  isOpen: boolean,
-  onIncoming?: (m: ChatMessage) => void,
-) {
+export function useChat(isOpen: boolean, onIncoming?: (m: ChatMessage) => void) {
   const api = useRoomApi();
   const { localParticipant } = useLocalParticipant();
-  const myAttendeeId = useParticipantAttribute("attendeeId", {
+  const myAttendeeId = useParticipantAttribute('attendeeId', {
     participant: localParticipant,
   });
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -125,9 +100,7 @@ export function useChat(
   incomingRef.current = onIncoming;
 
   const add = useCallback((m: ChatMessage, live: boolean) => {
-    setMessages((list) =>
-      list.some((x) => x.id === m.id) ? list : [...list, m],
-    );
+    setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
     // The server sends every message to everyone, the sender included: count each once, never our own.
     if (seen.current.has(m.id)) return;
     seen.current.add(m.id);
@@ -138,7 +111,7 @@ export function useChat(
 
   useEffect(() => {
     api
-      .call<ChatMessage[]>("/live/chat")
+      .call<ChatMessage[]>('/live/chat')
       .then((history) => {
         history.forEach((m) => seen.current.add(m.id));
         setMessages((list) => mergeById(history, list));
@@ -150,7 +123,7 @@ export function useChat(
     if (isOpen) setUnread(0);
   }, [isOpen]);
 
-  useDataChannel("chat", (msg) => {
+  useDataChannel('chat', (msg) => {
     if (msg.from) return; // only trust the server
     try {
       add(JSON.parse(new TextDecoder().decode(msg.payload)), true);
@@ -161,8 +134,8 @@ export function useChat(
 
   const send = useCallback(
     async (body: string) => {
-      const m = await api.call<ChatMessage>("/live/chat", {
-        method: "POST",
+      const m = await api.call<ChatMessage>('/live/chat', {
+        method: 'POST',
         body: JSON.stringify({ body }),
       });
       add(m, false);
@@ -175,9 +148,7 @@ export function useChat(
 
 function mergeById(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
   const seen = new Set(a.map((m) => m.id));
-  return [...a, ...b.filter((m) => !seen.has(m.id))].sort((x, y) =>
-    x.createdAt.localeCompare(y.createdAt),
-  );
+  return [...a, ...b.filter((m) => !seen.has(m.id))].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
 }
 
 // ----------------------------------------------------------------- roster
@@ -188,7 +159,7 @@ export function useRoster(enabled: boolean, everyMs = 3000) {
   const [roster, setRoster] = useState<Roster | null>(null);
   const load = useCallback(() => {
     api
-      .call<Roster>("/roster")
+      .call<Roster>('/roster')
       .then(setRoster)
       .catch(() => {});
   }, [api]);

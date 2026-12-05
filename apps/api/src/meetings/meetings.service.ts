@@ -1,29 +1,13 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
-import { MeetingStatus, Prisma } from "@prisma/client";
-import { randomUUID } from "crypto";
-import { PrismaService } from "../prisma/prisma.service";
-import { SessionUser, scopeOf } from "../auth/auth.service";
-import { generateJoinCode } from "./join-code";
-import {
-  addDaysYmd,
-  dayOfWeek,
-  isValidTimeZone,
-  ymdInZone,
-  zonedToUtc,
-} from "./timezone";
-import {
-  CreateMeetingDto,
-  CreateSeriesDto,
-  ListMeetingsQuery,
-  UpdateMeetingDto,
-  UpdateSeriesDto,
-} from "./meetings.dto";
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { MeetingStatus, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { SessionUser, scopeOf } from '../auth/auth.service';
+import { generateJoinCode } from './join-code';
+import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
+import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 
-export const DEFAULT_TIMEZONE = "Asia/Kolkata";
+export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 /** How far ahead recurring sessions are materialised. */
 const SERIES_HORIZON_DAYS = 14;
 /** A scheduled start may be at most this far in the past (clock skew / slow form). */
@@ -54,9 +38,7 @@ export class MeetingsService {
   // ---------------------------------------------------------------- helpers
 
   /** A code unused by any meeting or series (both share the /m/<code> URL space). */
-  private async uniqueJoinCode(
-    db: Tx | PrismaService = this.prisma,
-  ): Promise<string> {
+  private async uniqueJoinCode(db: Tx | PrismaService = this.prisma): Promise<string> {
     for (let i = 0; i < 10; i++) {
       const code = generateJoinCode();
       const [m, s] = await Promise.all([
@@ -71,12 +53,12 @@ export class MeetingsService {
       ]);
       if (!m && !s) return code;
     }
-    throw new Error("Could not generate a unique join code");
+    throw new Error('Could not generate a unique join code');
   }
 
   /** Meetings an account may manage: a trainer only their own; admins those run by any admin. */
   private ownedBy(user: SessionUser): Prisma.UserWhereInput {
-    return user.role === "TRAINER" ? { id: user.id } : { role: "ADMIN" };
+    return user.role === 'TRAINER' ? { id: user.id } : { role: 'ADMIN' };
   }
 
   /** 404 (not 403) for someone else's meeting, so ids of other lists do not leak. */
@@ -84,7 +66,7 @@ export class MeetingsService {
     const ok = await this.prisma.meeting.count({
       where: { id, host: this.ownedBy(user) },
     });
-    if (!ok) throw new NotFoundException("Meeting not found");
+    if (!ok) throw new NotFoundException('Meeting not found');
   }
 
   /** Classes belong to one trainer. */
@@ -92,7 +74,7 @@ export class MeetingsService {
     const ok = await this.prisma.meetingSeries.count({
       where: { id, hostId: user.id },
     });
-    if (!ok) throw new NotFoundException("Class not found");
+    if (!ok) throw new NotFoundException('Class not found');
   }
 
   /** Selected people must be active and from the actor's own participant list. */
@@ -102,19 +84,11 @@ export class MeetingsService {
       where: { id: { in: ids }, isActive: true, scope: scopeOf(actor) },
     });
     if (found !== ids.length) {
-      throw new BadRequestException(
-        "Some selected participants no longer exist or are inactive. Refresh and try again.",
-      );
+      throw new BadRequestException('Some selected participants no longer exist or are inactive. Refresh and try again.');
     }
   }
 
-  private audit(
-    actor: SessionUser,
-    action: string,
-    targetType: string,
-    targetId: string,
-    metadata: object = {},
-  ) {
+  private audit(actor: SessionUser, action: string, targetType: string, targetId: string, metadata: object = {}) {
     return this.prisma.auditLog.create({
       data: {
         actorId: actor.id,
@@ -130,11 +104,9 @@ export class MeetingsService {
 
   async createMeeting(dto: CreateMeetingDto, actor: SessionUser) {
     const now = Date.now();
-    const start = dto.scheduledStart
-      ? new Date(dto.scheduledStart)
-      : new Date(now);
+    const start = dto.scheduledStart ? new Date(dto.scheduledStart) : new Date(now);
     if (dto.scheduledStart && start.getTime() < now - PAST_GRACE_MS) {
-      throw new BadRequestException("The start time is in the past.");
+      throw new BadRequestException('The start time is in the past.');
     }
     await this.assertActiveParticipants(dto.participantIds, actor);
 
@@ -163,7 +135,7 @@ export class MeetingsService {
       },
       select: { id: true },
     });
-    await this.audit(actor, "meeting.create", "meeting", meeting.id, {
+    await this.audit(actor, 'meeting.create', 'meeting', meeting.id, {
       instant: !dto.scheduledStart,
     });
     return this.getMeeting(meeting.id, actor);
@@ -192,11 +164,11 @@ export class MeetingsService {
               },
             },
           },
-          orderBy: { participant: { name: "asc" } },
+          orderBy: { participant: { name: 'asc' } },
         },
       },
     });
-    if (!m) throw new NotFoundException("Meeting not found");
+    if (!m) throw new NotFoundException('Meeting not found');
     const { invitees, ...rest } = m;
     return { ...rest, invitees: invitees.map((i) => i.participant) };
   }
@@ -211,11 +183,9 @@ export class MeetingsService {
         scheduledEnd: true,
       },
     });
-    if (!m) throw new NotFoundException("Meeting not found");
+    if (!m) throw new NotFoundException('Meeting not found');
     if (m.status !== MeetingStatus.SCHEDULED) {
-      throw new BadRequestException(
-        `A ${m.status.toLowerCase()} meeting cannot be changed.`,
-      );
+      throw new BadRequestException(`A ${m.status.toLowerCase()} meeting cannot be changed.`);
     }
     return m;
   }
@@ -223,18 +193,13 @@ export class MeetingsService {
   async updateMeeting(id: string, dto: UpdateMeetingDto, actor: SessionUser) {
     await this.assertMeeting(id, actor);
     const current = await this.editableMeeting(id);
-    if (dto.participantIds)
-      await this.assertActiveParticipants(dto.participantIds, actor);
+    if (dto.participantIds) await this.assertActiveParticipants(dto.participantIds, actor);
 
-    const start = dto.scheduledStart
-      ? new Date(dto.scheduledStart)
-      : current.scheduledStart!;
+    const start = dto.scheduledStart ? new Date(dto.scheduledStart) : current.scheduledStart!;
     if (dto.scheduledStart && start.getTime() < Date.now() - PAST_GRACE_MS) {
-      throw new BadRequestException("The start time is in the past.");
+      throw new BadRequestException('The start time is in the past.');
     }
-    const currentDuration =
-      (current.scheduledEnd!.getTime() - current.scheduledStart!.getTime()) /
-      60000;
+    const currentDuration = (current.scheduledEnd!.getTime() - current.scheduledStart!.getTime()) / 60000;
     const duration = dto.durationMinutes ?? currentDuration;
 
     await this.prisma.$transaction(async (tx) => {
@@ -242,10 +207,7 @@ export class MeetingsService {
         where: { id },
         data: {
           title: dto.title?.trim(),
-          description:
-            dto.description !== undefined
-              ? dto.description.trim() || null
-              : undefined,
+          description: dto.description !== undefined ? dto.description.trim() || null : undefined,
           scheduledStart: start,
           scheduledEnd: new Date(start.getTime() + duration * 60000),
           waitingRoomEnabled: dto.waitingRoomEnabled,
@@ -269,7 +231,7 @@ export class MeetingsService {
         });
       }
     });
-    await this.audit(actor, "meeting.update", "meeting", id, {
+    await this.audit(actor, 'meeting.update', 'meeting', id, {
       fields: Object.keys(dto),
     });
     return this.getMeeting(id, actor);
@@ -282,7 +244,7 @@ export class MeetingsService {
       where: { id },
       data: { status: MeetingStatus.CANCELLED },
     });
-    await this.audit(actor, "meeting.cancel", "meeting", id);
+    await this.audit(actor, 'meeting.cancel', 'meeting', id);
     return this.getMeeting(id, actor);
   }
 
@@ -306,11 +268,8 @@ export class MeetingsService {
         _count: { select: { attendance: true } },
       },
     });
-    if (!m) throw new NotFoundException("Meeting not found");
-    if (m.status === MeetingStatus.LIVE)
-      throw new BadRequestException(
-        "This meeting is live. End it first, then delete it.",
-      );
+    if (!m) throw new NotFoundException('Meeting not found');
+    if (m.status === MeetingStatus.LIVE) throw new BadRequestException('This meeting is live. End it first, then delete it.');
 
     const meta = {
       title: m.title,
@@ -318,20 +277,16 @@ export class MeetingsService {
       scheduledStart: m.scheduledStart,
       attendanceRecords: m._count.attendance,
     };
-    if (
-      m.seriesId &&
-      m.scheduledEnd &&
-      m.scheduledEnd.getTime() >= Date.now()
-    ) {
+    if (m.seriesId && m.scheduledEnd && m.scheduledEnd.getTime() >= Date.now()) {
       await this.prisma.meeting.update({
         where: { id },
         data: { status: MeetingStatus.CANCELLED },
       });
-      await this.audit(actor, "meeting.skip", "meeting", id, meta);
+      await this.audit(actor, 'meeting.skip', 'meeting', id, meta);
       return { deleted: false, skipped: true };
     }
     await this.prisma.meeting.delete({ where: { id } });
-    await this.audit(actor, "meeting.delete", "meeting", id, meta);
+    await this.audit(actor, 'meeting.delete', 'meeting', id, meta);
     return { deleted: true, skipped: false };
   }
 
@@ -342,7 +297,7 @@ export class MeetingsService {
       where: { id },
       data: { joinCode: await this.uniqueJoinCode() },
     });
-    await this.audit(actor, "meeting.link.regenerate", "meeting", id);
+    await this.audit(actor, 'meeting.link.regenerate', 'meeting', id);
     return this.getMeeting(id, actor);
   }
 
@@ -356,7 +311,7 @@ export class MeetingsService {
     // Upcoming: live or scheduled ahead, plus cancelled one-off meetings so the
     // host still sees them. Future sessions of a stopped class are left out.
     const when: Prisma.MeetingWhereInput =
-      query.view === "past"
+      query.view === 'past'
         ? {
             OR: [
               { status: MeetingStatus.ENDED },
@@ -387,7 +342,7 @@ export class MeetingsService {
       this.prisma.meeting.findMany({
         where,
         select: meetingListSelect,
-        orderBy: { scheduledStart: query.view === "past" ? "desc" : "asc" },
+        orderBy: { scheduledStart: query.view === 'past' ? 'desc' : 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -398,15 +353,9 @@ export class MeetingsService {
 
   // ------------------------------------------------------- recurring series
 
-  private validateSchedule(
-    startDate: string,
-    endDate: string | null | undefined,
-    timezone: string,
-  ) {
-    if (!isValidTimeZone(timezone))
-      throw new BadRequestException("Unknown time zone");
-    if (endDate && endDate < startDate)
-      throw new BadRequestException("The end date is before the start date.");
+  private validateSchedule(startDate: string, endDate: string | null | undefined, timezone: string) {
+    if (!isValidTimeZone(timezone)) throw new BadRequestException('Unknown time zone');
+    if (endDate && endDate < startDate) throw new BadRequestException('The end date is before the start date.');
   }
 
   async createSeries(dto: CreateSeriesDto, actor: SessionUser) {
@@ -441,7 +390,7 @@ export class MeetingsService {
       select: { id: true },
     });
     await this.ensureSeriesSessions(series.id);
-    await this.audit(actor, "series.create", "series", series.id);
+    await this.audit(actor, 'series.create', 'series', series.id);
     return this.getSeries(series.id, actor);
   }
 
@@ -464,7 +413,7 @@ export class MeetingsService {
               },
             },
           },
-          orderBy: { participant: { name: "asc" } },
+          orderBy: { participant: { name: 'asc' } },
         },
         meetings: {
           where: {
@@ -476,7 +425,7 @@ export class MeetingsService {
               },
             ],
           },
-          orderBy: { scheduledStart: "asc" },
+          orderBy: { scheduledStart: 'asc' },
           take: 10,
           select: {
             id: true,
@@ -488,7 +437,7 @@ export class MeetingsService {
         },
       },
     });
-    if (!s) throw new NotFoundException("Class not found");
+    if (!s) throw new NotFoundException('Class not found');
     const { invitees, meetings, ...rest } = s;
     return {
       ...rest,
@@ -505,18 +454,15 @@ export class MeetingsService {
     const now = new Date();
     const series = await this.prisma.meetingSeries.findMany({
       where: { hostId: user.id },
-      orderBy: [{ isActive: "desc" }, { title: "asc" }],
+      orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
       include: {
         host: { select: { id: true, name: true } },
         _count: { select: { invitees: true } },
         meetings: {
           where: {
-            OR: [
-              { status: MeetingStatus.LIVE },
-              { status: MeetingStatus.SCHEDULED, scheduledEnd: { gte: now } },
-            ],
+            OR: [{ status: MeetingStatus.LIVE }, { status: MeetingStatus.SCHEDULED, scheduledEnd: { gte: now } }],
           },
-          orderBy: { scheduledStart: "asc" },
+          orderBy: { scheduledStart: 'asc' },
           take: 1,
           select: { id: true, scheduledStart: true, status: true },
         },
@@ -533,38 +479,23 @@ export class MeetingsService {
   async updateSeries(id: string, dto: UpdateSeriesDto, actor: SessionUser) {
     await this.assertSeries(id, actor);
     const s = await this.prisma.meetingSeries.findUnique({ where: { id } });
-    if (!s) throw new NotFoundException("Class not found");
-    if (!s.isActive)
-      throw new BadRequestException(
-        "This class has been stopped and cannot be changed.",
-      );
+    if (!s) throw new NotFoundException('Class not found');
+    if (!s.isActive) throw new BadRequestException('This class has been stopped and cannot be changed.');
     const startDate = s.startDate.toISOString().slice(0, 10);
-    const endDate =
-      dto.endDate === undefined
-        ? (s.endDate?.toISOString().slice(0, 10) ?? null)
-        : dto.endDate;
+    const endDate = dto.endDate === undefined ? (s.endDate?.toISOString().slice(0, 10) ?? null) : dto.endDate;
     this.validateSchedule(startDate, endDate, s.timezone);
-    if (dto.participantIds)
-      await this.assertActiveParticipants(dto.participantIds, actor);
+    if (dto.participantIds) await this.assertActiveParticipants(dto.participantIds, actor);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.meetingSeries.update({
         where: { id },
         data: {
           title: dto.title?.trim(),
-          description:
-            dto.description !== undefined
-              ? dto.description.trim() || null
-              : undefined,
+          description: dto.description !== undefined ? dto.description.trim() || null : undefined,
           daysOfWeek: dto.daysOfWeek ? [...dto.daysOfWeek].sort() : undefined,
           startTimeLocal: dto.startTime,
           durationMinutes: dto.durationMinutes,
-          endDate:
-            dto.endDate === undefined
-              ? undefined
-              : dto.endDate
-                ? new Date(`${dto.endDate}T00:00:00Z`)
-                : null,
+          endDate: dto.endDate === undefined ? undefined : dto.endDate ? new Date(`${dto.endDate}T00:00:00Z`) : null,
           waitingRoomEnabled: dto.waitingRoomEnabled,
           chatEnabled: dto.chatEnabled,
           screenShareEnabled: dto.screenShareEnabled,
@@ -594,7 +525,7 @@ export class MeetingsService {
       });
     });
     await this.ensureSeriesSessions(id);
-    await this.audit(actor, "series.update", "series", id, {
+    await this.audit(actor, 'series.update', 'series', id, {
       fields: Object.keys(dto),
     });
     return this.getSeries(id, actor);
@@ -607,7 +538,7 @@ export class MeetingsService {
       where: { id },
       select: { id: true },
     });
-    if (!s) throw new NotFoundException("Class not found");
+    if (!s) throw new NotFoundException('Class not found');
     await this.prisma.$transaction([
       this.prisma.meetingSeries.update({
         where: { id },
@@ -622,7 +553,7 @@ export class MeetingsService {
         data: { status: MeetingStatus.CANCELLED },
       }),
     ]);
-    await this.audit(actor, "series.stop", "series", id);
+    await this.audit(actor, 'series.stop', 'series', id);
     return this.getSeries(id, actor);
   }
 
@@ -633,25 +564,19 @@ export class MeetingsService {
       where: { id },
       select: { id: true, title: true },
     });
-    if (!s) throw new NotFoundException("Class not found");
+    if (!s) throw new NotFoundException('Class not found');
     const live = await this.prisma.meeting.count({
       where: { seriesId: id, status: MeetingStatus.LIVE },
     });
-    if (live)
-      throw new BadRequestException(
-        "A session of this class is live. End it first, then delete the class.",
-      );
+    if (live) throw new BadRequestException('A session of this class is live. End it first, then delete the class.');
     const [sessions, attendance] = await Promise.all([
       this.prisma.meeting.count({
         where: { seriesId: id, status: { not: MeetingStatus.CANCELLED } },
       }),
       this.prisma.attendance.count({ where: { meeting: { seriesId: id } } }),
     ]);
-    await this.prisma.$transaction([
-      this.prisma.meeting.deleteMany({ where: { seriesId: id } }),
-      this.prisma.meetingSeries.delete({ where: { id } }),
-    ]);
-    await this.audit(actor, "series.delete", "series", id, {
+    await this.prisma.$transaction([this.prisma.meeting.deleteMany({ where: { seriesId: id } }), this.prisma.meetingSeries.delete({ where: { id } })]);
+    await this.audit(actor, 'series.delete', 'series', id, {
       title: s.title,
       sessions,
       attendanceRecords: attendance,
@@ -665,12 +590,12 @@ export class MeetingsService {
       where: { id },
       select: { id: true },
     });
-    if (!s) throw new NotFoundException("Class not found");
+    if (!s) throw new NotFoundException('Class not found');
     await this.prisma.meetingSeries.update({
       where: { id },
       data: { joinCode: await this.uniqueJoinCode() },
     });
-    await this.audit(actor, "series.link.regenerate", "series", id);
+    await this.audit(actor, 'series.link.regenerate', 'series', id);
     return this.getSeries(id, actor);
   }
 
@@ -687,14 +612,9 @@ export class MeetingsService {
 
     const now = new Date();
     const today = ymdInZone(now, s.timezone);
-    const first =
-      s.startDate.toISOString().slice(0, 10) > today
-        ? s.startDate.toISOString().slice(0, 10)
-        : today;
+    const first = s.startDate.toISOString().slice(0, 10) > today ? s.startDate.toISOString().slice(0, 10) : today;
     const horizon = addDaysYmd(today, SERIES_HORIZON_DAYS);
-    const lastAllowed = s.endDate
-      ? s.endDate.toISOString().slice(0, 10)
-      : horizon;
+    const lastAllowed = s.endDate ? s.endDate.toISOString().slice(0, 10) : horizon;
     const last = lastAllowed < horizon ? lastAllowed : horizon;
 
     const slots: Date[] = [];
@@ -741,11 +661,7 @@ export class MeetingsService {
         });
       } catch (e) {
         // Another request created the same slot concurrently: fine.
-        if (!(
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === "P2002"
-        ))
-          throw e;
+        if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
       }
     }
   }
@@ -781,22 +697,21 @@ export class MeetingsService {
       select: { ...publicSelect, linkRevokedAt: true },
     });
     if (meeting) {
-      if (meeting.linkRevokedAt)
-        throw new NotFoundException("This meeting link is no longer valid.");
+      if (meeting.linkRevokedAt) throw new NotFoundException('This meeting link is no longer valid.');
       const { linkRevokedAt, ...m } = meeting;
-      return { type: "meeting" as const, meeting: m, series: null };
+      return { type: 'meeting' as const, meeting: m, series: null };
     }
 
     const series = await this.prisma.meetingSeries.findUnique({
       where: { joinCode: code },
     });
-    if (!series) throw new NotFoundException("This meeting link is not valid.");
+    if (!series) throw new NotFoundException('This meeting link is not valid.');
     await this.ensureSeriesSessions(series.id);
     // Prefer a session that is live right now; otherwise the next one.
     const session =
       (await this.prisma.meeting.findFirst({
         where: { seriesId: series.id, status: MeetingStatus.LIVE },
-        orderBy: { scheduledStart: "desc" },
+        orderBy: { scheduledStart: 'desc' },
         select: publicSelect,
       })) ??
       (await this.prisma.meeting.findFirst({
@@ -805,11 +720,11 @@ export class MeetingsService {
           status: MeetingStatus.SCHEDULED,
           scheduledEnd: { gte: new Date() },
         },
-        orderBy: { scheduledStart: "asc" },
+        orderBy: { scheduledStart: 'asc' },
         select: publicSelect,
       }));
     return {
-      type: "series" as const,
+      type: 'series' as const,
       meeting: session,
       series: {
         title: series.title,

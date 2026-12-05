@@ -1,12 +1,4 @@
-import {
-  IsBoolean,
-  IsEmail,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-  MinLength,
-} from "class-validator";
+import { IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class CreateTrainerDto {
   @IsString()
@@ -14,12 +6,12 @@ export class CreateTrainerDto {
   @MaxLength(80)
   name: string;
 
-  @IsEmail({}, { message: "Enter a valid email address." })
+  @IsEmail({}, { message: 'Enter a valid email address.' })
   @MaxLength(254)
   email: string;
 
   @IsString()
-  @MinLength(8, { message: "The password needs at least 8 characters." })
+  @MinLength(8, { message: 'The password needs at least 8 characters.' })
   @MaxLength(200)
   password: string;
 }
@@ -38,7 +30,7 @@ export class UpdateTrainerDto {
   /** Sets a new password (admin reset). */
   @IsOptional()
   @IsString()
-  @MinLength(8, { message: "The password needs at least 8 characters." })
+  @MinLength(8, { message: 'The password needs at least 8 characters.' })
   @MaxLength(200)
   password?: string;
 }

@@ -1,14 +1,9 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
-import { MeetingStatus, Prisma, UserRole } from "@prisma/client";
-import * as bcrypt from "bcryptjs";
-import { PrismaService } from "../prisma/prisma.service";
-import type { SessionUser } from "../auth/auth.service";
-import { CreateTrainerDto, UpdateTrainerDto } from "./trainers.dto";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { MeetingStatus, Prisma, UserRole } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import { PrismaService } from '../prisma/prisma.service';
+import type { SessionUser } from '../auth/auth.service';
+import { CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
 
 const trainerSelect = {
   id: true,
@@ -31,7 +26,7 @@ export class TrainersService {
     const rows = await this.prisma.user.findMany({
       where: { role: UserRole.TRAINER },
       select: trainerSelect,
-      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });
     return rows.map(({ _count, ...t }) => ({
       ...t,
@@ -52,16 +47,13 @@ export class TrainersService {
         },
         select: { id: true },
       });
-      await this.audit(actor, "trainer.create", t.id, { email });
+      await this.audit(actor, 'trainer.create', t.id, { email });
       return this.get(t.id);
     } catch (e) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === "P2002"
-      ) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw new ConflictException({
-          message: "An account with this email already exists.",
-          fieldErrors: { email: "Already used" },
+          message: 'An account with this email already exists.',
+          fieldErrors: { email: 'Already used' },
         });
       }
       throw e;
@@ -75,13 +67,11 @@ export class TrainersService {
       data: {
         name: dto.name?.trim(),
         isActive: dto.isActive,
-        passwordHash: dto.password
-          ? await bcrypt.hash(dto.password, 12)
-          : undefined,
+        passwordHash: dto.password ? await bcrypt.hash(dto.password, 12) : undefined,
       },
     });
     // Never log the password itself.
-    await this.audit(actor, "trainer.update", id, {
+    await this.audit(actor, 'trainer.update', id, {
       name: dto.name,
       isActive: dto.isActive,
       passwordReset: !!dto.password,
@@ -94,7 +84,7 @@ export class TrainersService {
       where: { id, role: UserRole.TRAINER },
       select: trainerSelect,
     });
-    if (!t) throw new NotFoundException("Trainer not found");
+    if (!t) throw new NotFoundException('Trainer not found');
     const { _count, ...rest } = t;
     return {
       ...rest,
@@ -107,7 +97,7 @@ export class TrainersService {
   async unassignedClasses() {
     const rows = await this.prisma.meetingSeries.findMany({
       where: { host: { role: UserRole.ADMIN } },
-      orderBy: [{ isActive: "desc" }, { title: "asc" }],
+      orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
       select: {
         id: true,
         title: true,
@@ -136,22 +126,16 @@ export class TrainersService {
       where: { id: trainerId, role: UserRole.TRAINER },
       select: { id: true, name: true },
     });
-    if (!trainer) throw new NotFoundException("Trainer not found");
+    if (!trainer) throw new NotFoundException('Trainer not found');
     const series = await this.prisma.meetingSeries.findFirst({
       where: { id: seriesId, host: { role: UserRole.ADMIN } },
       select: { id: true, title: true },
     });
-    if (!series)
-      throw new NotFoundException(
-        "Class not found, or it already belongs to a trainer.",
-      );
+    if (!series) throw new NotFoundException('Class not found, or it already belongs to a trainer.');
     const live = await this.prisma.meeting.count({
       where: { seriesId, status: MeetingStatus.LIVE },
     });
-    if (live)
-      throw new BadRequestException(
-        "A session of this class is live. End it first, then assign the class.",
-      );
+    if (live) throw new BadRequestException('A session of this class is live. End it first, then assign the class.');
 
     const copied = await this.prisma.$transaction(
       async (tx) => {
@@ -165,8 +149,7 @@ export class TrainersService {
 
         // Everyone this class refers to.
         const ids = new Set<string>();
-        const add = (rows: { participantId: string | null }[]) =>
-          rows.forEach((r) => r.participantId && ids.add(r.participantId));
+        const add = (rows: { participantId: string | null }[]) => rows.forEach((r) => r.participantId && ids.add(r.participantId));
         add(
           await tx.seriesInvitee.findMany({
             where: { seriesId },
@@ -263,7 +246,7 @@ export class TrainersService {
       { timeout: 60_000 },
     );
 
-    await this.audit(actor, "trainer.assign-class", trainerId, {
+    await this.audit(actor, 'trainer.assign-class', trainerId, {
       seriesId,
       title: series.title,
       participantsCopied: copied,
@@ -275,17 +258,12 @@ export class TrainersService {
     };
   }
 
-  private audit(
-    actor: SessionUser,
-    action: string,
-    targetId: string,
-    metadata: object,
-  ) {
+  private audit(actor: SessionUser, action: string, targetId: string, metadata: object) {
     return this.prisma.auditLog.create({
       data: {
         actorId: actor.id,
         action,
-        targetType: "user",
+        targetType: 'user',
         targetId,
         metadata: metadata as Prisma.InputJsonValue,
       },

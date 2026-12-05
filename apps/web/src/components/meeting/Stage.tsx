@@ -1,14 +1,6 @@
-"use client";
+'use client';
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CarouselLayout,
   FocusLayoutContainer,
@@ -22,9 +14,9 @@ import {
   useSpeakingParticipants,
   useTracks,
   type TrackReferenceOrPlaceholder,
-} from "@livekit/components-react";
-import { RoomEvent, Track, type Participant } from "livekit-client";
-import { useMyRole, useRoomApi, useRoomState } from "./roomHooks";
+} from '@livekit/components-react';
+import { RoomEvent, Track, type Participant } from 'livekit-client';
+import { useMyRole, useRoomApi, useRoomState } from './roomHooks';
 
 // ------------------------------------------------------------------- pins
 
@@ -42,15 +34,12 @@ const PinContext = createContext<Pins | null>(null);
 
 export function usePins(): Pins {
   const v = useContext(PinContext);
-  if (!v) throw new Error("PinProvider missing");
+  if (!v) throw new Error('PinProvider missing');
   return v;
 }
 
 const nameOf = (room: ReturnType<typeof useRoomContext>, identity: string) =>
-  (room.localParticipant.identity === identity
-    ? room.localParticipant
-    : room.remoteParticipants.get(identity)
-  )?.name || "Someone";
+  (room.localParticipant.identity === identity ? room.localParticipant : room.remoteParticipants.get(identity))?.name || 'Someone';
 
 /**
  * Two kinds of pin:
@@ -59,17 +48,11 @@ const nameOf = (room: ReturnType<typeof useRoomContext>, identity: string) =>
  *   participant's screen shows only that person.
  * My own pin wins over the host's while I keep it.
  */
-export function PinProvider({
-  notify,
-  children,
-}: {
-  notify: (t: string) => void;
-  children: React.ReactNode;
-}) {
+export function PinProvider({ notify, children }: { notify: (t: string) => void; children: React.ReactNode }) {
   const room = useRoomContext();
   const api = useRoomApi();
   const role = useMyRole();
-  const canSpotlight = role === "HOST" || role === "COHOST";
+  const canSpotlight = role === 'HOST' || role === 'COHOST';
   const { spotlight } = useRoomState();
   const [mine, setMine] = useState<string | null>(null);
 
@@ -90,47 +73,32 @@ export function PinProvider({
     prev.current = spotlight;
     if (canSpotlight) return; // staff get their own confirmation
     if (spotlight)
-      notify(
-        spotlight === room.localParticipant.identity
-          ? "The host pinned you for everyone."
-          : `The host pinned ${nameOf(room, spotlight)} for everyone.`,
-      );
-    else notify("The host removed the pin.");
+      notify(spotlight === room.localParticipant.identity ? 'The host pinned you for everyone.' : `The host pinned ${nameOf(room, spotlight)} for everyone.`);
+    else notify('The host removed the pin.');
   }, [spotlight, canSpotlight, notify, room]);
 
   const setSpotlight = useCallback(
     async (identity: string | null) => {
       try {
-        await api.call("/live/spotlight", {
-          method: "POST",
+        await api.call('/live/spotlight', {
+          method: 'POST',
           body: JSON.stringify({ identity }),
         });
-        notify(
-          identity
-            ? `${nameOf(room, identity)} is pinned for everyone.`
-            : "Pin removed for everyone.",
-        );
+        notify(identity ? `${nameOf(room, identity)} is pinned for everyone.` : 'Pin removed for everyone.');
       } catch (e) {
-        notify(e instanceof Error ? e.message : "Could not change the pin.");
+        notify(e instanceof Error ? e.message : 'Could not change the pin.');
       }
     },
     [api, notify, room],
   );
 
-  const value = useMemo(
-    () => ({ mine, setMine, spotlight, canSpotlight, setSpotlight }),
-    [mine, spotlight, canSpotlight, setSpotlight],
-  );
+  const value = useMemo(() => ({ mine, setMine, spotlight, canSpotlight, setSpotlight }), [mine, spotlight, canSpotlight, setSpotlight]);
   return <PinContext.Provider value={value}>{children}</PinContext.Provider>;
 }
 
 /** Who is in focus: my pin, else the host's pin, as long as they are still here. */
-function focusIdentity(
-  pins: Pins,
-  tracks: TrackReferenceOrPlaceholder[],
-): { identity: string; byMe: boolean } | null {
-  const here = (id: string | null) =>
-    !!id && tracks.some((t) => t.participant.identity === id);
+function focusIdentity(pins: Pins, tracks: TrackReferenceOrPlaceholder[]): { identity: string; byMe: boolean } | null {
+  const here = (id: string | null) => !!id && tracks.some((t) => t.participant.identity === id);
   if (here(pins.mine)) return { identity: pins.mine!, byMe: true };
   if (here(pins.spotlight)) return { identity: pins.spotlight!, byMe: false };
   return null;
@@ -139,16 +107,8 @@ function focusIdentity(
 /** A person's screen share if they have one, else their camera. */
 function trackOf(tracks: TrackReferenceOrPlaceholder[], identity: string) {
   return (
-    tracks.find(
-      (t) =>
-        t.participant.identity === identity &&
-        isTrackReference(t) &&
-        t.source === Track.Source.ScreenShare,
-    ) ??
-    tracks.find(
-      (t) =>
-        t.participant.identity === identity && t.source === Track.Source.Camera,
-    )
+    tracks.find((t) => t.participant.identity === identity && isTrackReference(t) && t.source === Track.Source.ScreenShare) ??
+    tracks.find((t) => t.participant.identity === identity && t.source === Track.Source.Camera)
   );
 }
 
@@ -171,11 +131,7 @@ export function Stage() {
   );
   const pins = usePins();
   const focus = focusIdentity(pins, tracks);
-  const main = focus
-    ? trackOf(tracks, focus.identity)
-    : tracks.find(
-        (t) => isTrackReference(t) && t.source === Track.Source.ScreenShare,
-      );
+  const main = focus ? trackOf(tracks, focus.identity) : tracks.find((t) => isTrackReference(t) && t.source === Track.Source.ScreenShare);
 
   if (main) {
     const others = tracks.filter((t) => t !== main);
@@ -183,7 +139,7 @@ export function Stage() {
     return (
       <div className="relative h-full">
         {strip ? (
-          <FocusLayoutContainer style={{ height: "100%" }}>
+          <FocusLayoutContainer style={{ height: '100%' }}>
             <CarouselLayout tracks={others}>
               <Tile />
             </CarouselLayout>
@@ -198,54 +154,34 @@ export function Stage() {
             </TrackRefContext.Provider>
           </div>
         )}
-        {focus && (
-          <PinBanner
-            identity={focus.identity}
-            name={main.participant.name || "Someone"}
-            byMe={focus.byMe}
-          />
-        )}
+        {focus && <PinBanner identity={focus.identity} name={main.participant.name || 'Someone'} byMe={focus.byMe} />}
       </div>
     );
   }
   return (
-    <GridLayout tracks={tracks} style={{ height: "100%" }}>
+    <GridLayout tracks={tracks} style={{ height: '100%' }}>
       <Tile />
     </GridLayout>
   );
 }
 
-function PinBanner({
-  identity,
-  name,
-  byMe,
-}: {
-  identity: string;
-  name: string;
-  byMe: boolean;
-}) {
+function PinBanner({ identity, name, byMe }: { identity: string; name: string; byMe: boolean }) {
   const pins = usePins();
   const everyone = pins.spotlight === identity;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-2">
       <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full bg-black/55 py-1 pl-3 pr-1 text-xs text-white backdrop-blur">
         <span className="truncate">
-          📌 {name} · {byMe ? "pinned for you" : "pinned by the host"}
+          📌 {name} · {byMe ? 'pinned for you' : 'pinned by the host'}
         </span>
         {byMe ? (
-          <button
-            onClick={() => pins.setMine(null)}
-            className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 font-medium hover:bg-white/25"
-          >
+          <button onClick={() => pins.setMine(null)} className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 font-medium hover:bg-white/25">
             Unpin
           </button>
         ) : (
           pins.canSpotlight &&
           everyone && (
-            <button
-              onClick={() => void pins.setSpotlight(null)}
-              className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 font-medium hover:bg-white/25"
-            >
+            <button onClick={() => void pins.setSpotlight(null)} className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 font-medium hover:bg-white/25">
               Unpin for everyone
             </button>
           )
@@ -264,31 +200,20 @@ export function Tile() {
   const pins = usePins();
   const id = participant?.identity;
   return (
-    <div style={{ position: "relative", height: "100%", width: "100%" }}>
-      <ParticipantTile style={{ height: "100%" }} />
+    <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+      <ParticipantTile style={{ height: '100%' }} />
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {attributes?.hand && (
-          <span
-            className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm"
-            title="Hand raised"
-          >
+          <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm" title="Hand raised">
             ✋
           </span>
         )}
-        {(role === "HOST" || role === "COHOST") && (
-          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
-            {role === "HOST" ? "Host" : "Co-host"}
-          </span>
+        {(role === 'HOST' || role === 'COHOST') && (
+          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">{role === 'HOST' ? 'Host' : 'Co-host'}</span>
         )}
-        {id && pins.spotlight === id && (
-          <span className="rounded-md bg-brand-600 px-1.5 py-0.5 text-xs text-white">
-            📌 Pinned
-          </span>
-        )}
+        {id && pins.spotlight === id && <span className="rounded-md bg-brand-600 px-1.5 py-0.5 text-xs text-white">📌 Pinned</span>}
       </div>
-      {id && (
-        <PinMenu identity={id} name={participant?.name || "this person"} />
-      )}
+      {id && <PinMenu identity={id} name={participant?.name || 'this person'} />}
     </div>
   );
 }
@@ -298,28 +223,21 @@ function PinMenu({ identity, name }: { identity: string; name: string }) {
   const [open, setOpen] = useState(false);
   const mine = pins.mine === identity;
   const everyone = pins.spotlight === identity;
-  const item = "block w-full px-4 py-2.5 text-left hover:bg-slate-50";
+  const item = 'block w-full px-4 py-2.5 text-left hover:bg-slate-50';
   return (
     <div className="absolute right-1.5 top-1.5 z-10">
       <button
         onClick={() => setOpen((o) => !o)}
         aria-label={`Pin options for ${name}`}
         aria-expanded={open}
-        className={`flex h-8 w-8 items-center justify-center rounded-full text-sm text-white backdrop-blur transition ${mine || everyone ? "bg-brand-600" : "bg-black/45 hover:bg-black/65"}`}
+        className={`flex h-8 w-8 items-center justify-center rounded-full text-sm text-white backdrop-blur transition ${mine || everyone ? 'bg-brand-600' : 'bg-black/45 hover:bg-black/65'}`}
       >
         📌
       </button>
       {open && (
         <>
-          <button
-            className="fixed inset-0 z-40 cursor-default"
-            aria-label="Close menu"
-            onClick={() => setOpen(false)}
-          />
-          <div
-            className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl"
-            role="menu"
-          >
+          <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl" role="menu">
             <button
               role="menuitem"
               className={item}
@@ -328,10 +246,8 @@ function PinMenu({ identity, name }: { identity: string; name: string }) {
                 setOpen(false);
               }}
             >
-              {mine ? "Unpin for me" : "Pin for me"}
-              <span className="block text-[11px] text-slate-500">
-                Only your screen changes
-              </span>
+              {mine ? 'Unpin for me' : 'Pin for me'}
+              <span className="block text-[11px] text-slate-500">Only your screen changes</span>
             </button>
             {pins.canSpotlight && (
               <button
@@ -342,12 +258,8 @@ function PinMenu({ identity, name }: { identity: string; name: string }) {
                   setOpen(false);
                 }}
               >
-                {everyone ? "Unpin for everyone" : "Pin for everyone"}
-                <span className="block text-[11px] text-slate-500">
-                  {everyone
-                    ? "Everyone goes back to the grid"
-                    : "Participants see only this person"}
-                </span>
+                {everyone ? 'Unpin for everyone' : 'Pin for everyone'}
+                <span className="block text-[11px] text-slate-500">{everyone ? 'Everyone goes back to the grid' : 'Participants see only this person'}</span>
               </button>
             )}
           </div>
@@ -375,14 +287,13 @@ export function FullscreenButton({ className }: { className?: string }) {
   useEffect(() => {
     const d = document as FsDoc;
     setSupported(!!(document.fullscreenEnabled || d.webkitFullscreenEnabled));
-    const update = () =>
-      setOn(!!(document.fullscreenElement || d.webkitFullscreenElement));
+    const update = () => setOn(!!(document.fullscreenElement || d.webkitFullscreenElement));
     update();
-    document.addEventListener("fullscreenchange", update);
-    document.addEventListener("webkitfullscreenchange", update);
+    document.addEventListener('fullscreenchange', update);
+    document.addEventListener('webkitfullscreenchange', update);
     return () => {
-      document.removeEventListener("fullscreenchange", update);
-      document.removeEventListener("webkitfullscreenchange", update);
+      document.removeEventListener('fullscreenchange', update);
+      document.removeEventListener('webkitfullscreenchange', update);
     };
   }, []);
   if (!supported) return null;
@@ -390,14 +301,11 @@ export function FullscreenButton({ className }: { className?: string }) {
   async function toggle() {
     const d = document as FsDoc;
     try {
-      if (document.fullscreenElement || d.webkitFullscreenElement)
-        await (document.exitFullscreen ?? d.webkitExitFullscreen)?.call(
-          document,
-        );
+      if (document.fullscreenElement || d.webkitFullscreenElement) await (document.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
       else {
         const el = document.documentElement as FsEl;
         await (el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el, {
-          navigationUI: "hide",
+          navigationUI: 'hide',
         });
       }
     } catch {
@@ -406,26 +314,9 @@ export function FullscreenButton({ className }: { className?: string }) {
   }
 
   return (
-    <button
-      onClick={toggle}
-      aria-label={on ? "Exit full screen" : "Full screen"}
-      title={on ? "Exit full screen" : "Full screen"}
-      className={className}
-    >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        aria-hidden
-      >
-        {on ? (
-          <path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" />
-        ) : (
-          <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" />
-        )}
+    <button onClick={toggle} aria-label={on ? 'Exit full screen' : 'Full screen'} title={on ? 'Exit full screen' : 'Full screen'} className={className}>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+        {on ? <path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /> : <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" />}
       </svg>
     </button>
   );
@@ -457,21 +348,12 @@ type PipDoc = Document & { pictureInPictureEnabled?: boolean };
  *   itself there); after that it floats over other apps.
  * It closes when the room is left.
  */
-export function PipProvider({
-  notify,
-  children,
-}: {
-  notify: (t: string) => void;
-  children: React.ReactNode;
-}) {
+export function PipProvider({ notify, children }: { notify: (t: string) => void; children: React.ReactNode }) {
   const pins = usePins();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [active, setActive] = useState(false);
   const [supported, setSupported] = useState(false);
-  useEffect(
-    () => setSupported(!!(document as PipDoc).pictureInPictureEnabled),
-    [],
-  );
+  useEffect(() => setSupported(!!(document as PipDoc).pictureInPictureEnabled), []);
 
   const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare], {
     onlySubscribed: true,
@@ -482,38 +364,21 @@ export function PipProvider({
   if (remoteSpeaker) lastSpeaker.current = remoteSpeaker.identity;
 
   const pick = useMemo(() => {
-    const live = tracks.filter(
-      (t) =>
-        isTrackReference(t) && t.publication.track && !t.publication.isMuted,
-    );
-    const cam = (id: string | null | undefined) =>
-      id
-        ? live.find(
-            (t) =>
-              t.participant.identity === id && t.source === Track.Source.Camera,
-          )
-        : undefined;
+    const live = tracks.filter((t) => isTrackReference(t) && t.publication.track && !t.publication.isMuted);
+    const cam = (id: string | null | undefined) => (id ? live.find((t) => t.participant.identity === id && t.source === Track.Source.Camera) : undefined);
     const focus = focusIdentity(pins, live);
     return (
       (focus && trackOf(live, focus.identity)) ||
       live.find((t) => t.source === Track.Source.ScreenShare) ||
       cam(lastSpeaker.current) ||
-      live.find(
-        (t) =>
-          !t.participant.isLocal &&
-          t.participant.attributes?.role === "HOST" &&
-          t.source === Track.Source.Camera,
-      ) ||
+      live.find((t) => !t.participant.isLocal && t.participant.attributes?.role === 'HOST' && t.source === Track.Source.Camera) ||
       live.find((t) => !t.participant.isLocal) ||
       live.find((t) => t.participant.isLocal)
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks, pins, remoteSpeaker?.identity]);
 
-  const mst =
-    pick && isTrackReference(pick)
-      ? pick.publication.track?.mediaStreamTrack
-      : undefined;
+  const mst = pick && isTrackReference(pick) ? pick.publication.track?.mediaStreamTrack : undefined;
 
   // Feed the hidden video element with the chosen track.
   useEffect(() => {
@@ -527,15 +392,9 @@ export function PipProvider({
 
   const enter = useCallback(() => {
     const el = videoRef.current;
-    if (!el || !(document as PipDoc).pictureInPictureEnabled)
-      return notify("This browser does not support a mini window.");
-    if (!el.srcObject)
-      return notify(
-        "Nobody has a camera on yet, so there is nothing to show in a mini window.",
-      );
-    el.requestPictureInPicture().catch(() =>
-      notify("The browser did not allow the mini window. Try again."),
-    );
+    if (!el || !(document as PipDoc).pictureInPictureEnabled) return notify('This browser does not support a mini window.');
+    if (!el.srcObject) return notify('Nobody has a camera on yet, so there is nothing to show in a mini window.');
+    el.requestPictureInPicture().catch(() => notify('The browser did not allow the mini window. Try again.'));
   }, [notify]);
 
   // Open on its own when the page is left (where the browser allows it).
@@ -544,12 +403,11 @@ export function PipProvider({
     if (!el) return;
     const onEnter = () => setActive(true);
     const onLeave = () => setActive(false);
-    el.addEventListener("enterpictureinpicture", onEnter);
-    el.addEventListener("leavepictureinpicture", onLeave);
+    el.addEventListener('enterpictureinpicture', onEnter);
+    el.addEventListener('leavepictureinpicture', onLeave);
 
-    const ms =
-      typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
-    const action = "enterpictureinpicture" as MediaSessionAction;
+    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    const action = 'enterpictureinpicture' as MediaSessionAction;
     try {
       ms?.setActionHandler(action, () => {
         if (el.srcObject) el.requestPictureInPicture().catch(() => {});
@@ -558,39 +416,30 @@ export function PipProvider({
       /* not supported */
     }
     const onHidden = () => {
-      if (
-        document.visibilityState === "hidden" &&
-        !document.pictureInPictureElement &&
-        el.srcObject
-      )
-        el.requestPictureInPicture().catch(() => {});
+      if (document.visibilityState === 'hidden' && !document.pictureInPictureElement && el.srcObject) el.requestPictureInPicture().catch(() => {});
     };
-    document.addEventListener("visibilitychange", onHidden);
+    document.addEventListener('visibilitychange', onHidden);
 
     return () => {
-      el.removeEventListener("enterpictureinpicture", onEnter);
-      el.removeEventListener("leavepictureinpicture", onLeave);
-      document.removeEventListener("visibilitychange", onHidden);
+      el.removeEventListener('enterpictureinpicture', onEnter);
+      el.removeEventListener('leavepictureinpicture', onLeave);
+      document.removeEventListener('visibilitychange', onHidden);
       try {
         ms?.setActionHandler(action, null);
       } catch {
         /* ignore */
       }
       // Leaving the meeting closes the mini window.
-      if (document.pictureInPictureElement === el)
-        document.exitPictureInPicture().catch(() => {});
+      if (document.pictureInPictureElement === el) document.exitPictureInPicture().catch(() => {});
     };
   }, []);
 
   // Safari: allow its automatic mini window when the app is left.
   useEffect(() => {
-    videoRef.current?.setAttribute("autopictureinpicture", "");
+    videoRef.current?.setAttribute('autopictureinpicture', '');
   }, []);
 
-  const value = useMemo(
-    () => ({ supported, active, enter }),
-    [supported, active, enter],
-  );
+  const value = useMemo(() => ({ supported, active, enter }), [supported, active, enter]);
   return (
     <PipContext.Provider value={value}>
       {children}
@@ -602,13 +451,13 @@ export function PipProvider({
         aria-hidden
         tabIndex={-1}
         style={{
-          position: "fixed",
+          position: 'fixed',
           left: 0,
           bottom: 0,
           width: 2,
           height: 2,
           opacity: 0,
-          pointerEvents: "none",
+          pointerEvents: 'none',
         }}
       />
     </PipContext.Provider>
@@ -619,31 +468,10 @@ export function MiniWindowButton({ className }: { className?: string }) {
   const pip = usePip();
   if (!pip.supported) return null;
   return (
-    <button
-      onClick={pip.enter}
-      aria-label="Mini window"
-      title="Mini window (keeps the meeting on screen when you switch app)"
-      className={className}
-    >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        aria-hidden
-      >
+    <button onClick={pip.enter} aria-label="Mini window" title="Mini window (keeps the meeting on screen when you switch app)" className={className}>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
         <rect x="2.5" y="4" width="15" height="12" rx="1.5" />
-        <rect
-          x="10"
-          y="9.5"
-          width="6"
-          height="4.5"
-          rx="0.8"
-          fill="currentColor"
-          stroke="none"
-        />
+        <rect x="10" y="9.5" width="6" height="4.5" rx="0.8" fill="currentColor" stroke="none" />
       </svg>
     </button>
   );

@@ -1,25 +1,22 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
-import { Button } from "@/components/ui";
-import { CopyLink } from "@/components/CopyLink";
-import { DeleteDialog, TrashButton } from "@/components/DeleteDialog";
-import { api } from "@/lib/api";
-import { describeSeries, formatDateTime, SeriesListItem } from "@/lib/meetings";
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { AppShell } from '@/components/AppShell';
+import { Button } from '@/components/ui';
+import { CopyLink } from '@/components/CopyLink';
+import { DeleteDialog, TrashButton } from '@/components/DeleteDialog';
+import { api } from '@/lib/api';
+import { describeSeries, formatDateTime, SeriesListItem } from '@/lib/meetings';
 
 /** Trainer's home: their recurring classes. */
 export default function ClassesPage() {
   return (
-    <AppShell allow={["TRAINER"]}>
+    <AppShell allow={['TRAINER']}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Classes</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Your recurring classes. Each has one permanent link for every
-            session.
-          </p>
+          <p className="mt-1 text-sm text-slate-500">Your recurring classes. Each has one permanent link for every session.</p>
         </div>
         <Link href="/classes/new">
           <Button>New class</Button>
@@ -38,7 +35,7 @@ function ClassesList() {
   const [target, setTarget] = useState<SeriesListItem | null>(null);
 
   useEffect(() => {
-    api<SeriesListItem[]>("/series")
+    api<SeriesListItem[]>('/series')
       .then(setItems)
       .catch((e) => setError(e.message));
   }, []);
@@ -48,8 +45,7 @@ function ClassesList() {
   if (!items.length) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-slate-500">
-        No classes yet. Create one to get a single permanent link your students
-        use every day.
+        No classes yet. Create one to get a single permanent link your students use every day.
       </div>
     );
   }
@@ -64,21 +60,17 @@ function ClassesList() {
         message={
           <>
             <p>
-              <b>{target?.title}</b> will be deleted with{" "}
-              <b>all its sessions, past attendance and chat</b>. The class link
-              stops working.
+              <b>{target?.title}</b> will be deleted with <b>all its sessions, past attendance and chat</b>. The class link stops working.
             </p>
             <p>
-              This cannot be undone. Download the attendance register first if
-              you need it. To only stop new sessions, use <b>Stop class</b>{" "}
-              instead.
+              This cannot be undone. Download the attendance register first if you need it. To only stop new sessions, use <b>Stop class</b> instead.
             </p>
           </>
         }
         onClose={() => setTarget(null)}
         onConfirm={async () => {
           const t = target!;
-          await api(`/series/${t.id}`, { method: "DELETE" });
+          await api(`/series/${t.id}`, { method: 'DELETE' });
           setItems((list) => list?.filter((x) => x.id !== t.id) ?? null);
           setTarget(null);
         }}
@@ -91,33 +83,23 @@ function ClassesList() {
         >
           <div className="flex items-start justify-between gap-3">
             <h3 className="font-semibold">{s.title}</h3>
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
-            >
-              {s.isActive ? "Active" : "Stopped"}
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+              {s.isActive ? 'Active' : 'Stopped'}
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-600">{describeSeries(s)}</p>
           <p className="mt-1 text-xs text-slate-500">
             {s._count.invitees} students
-            {s.endDate ? ` · until ${s.endDate}` : ""}
+            {s.endDate ? ` · until ${s.endDate}` : ''}
           </p>
           <div className="mt-4 flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">
-              {s.nextSession
-                ? `Next: ${formatDateTime(s.nextSession.scheduledStart)}`
-                : "No upcoming session"}
-            </span>
+            <span className="text-xs text-slate-500">{s.nextSession ? `Next: ${formatDateTime(s.nextSession.scheduledStart)}` : 'No upcoming session'}</span>
             <span className="flex items-center gap-1">
               {s.isActive && <CopyLink code={s.joinCode} compact />}
               <TrashButton
                 label={`Delete class ${s.title}`}
-                disabled={s.nextSession?.status === "LIVE"}
-                title={
-                  s.nextSession?.status === "LIVE"
-                    ? "A session is live. End it before deleting the class"
-                    : "Delete class"
-                }
+                disabled={s.nextSession?.status === 'LIVE'}
+                title={s.nextSession?.status === 'LIVE' ? 'A session is live. End it before deleting the class' : 'Delete class'}
                 onClick={() => setTarget(s)}
               />
             </span>
