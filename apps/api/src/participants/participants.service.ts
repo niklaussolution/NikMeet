@@ -426,6 +426,33 @@ export class ParticipantsService {
     return e;
   }
 
+  /** What deleting these people (from the actor's own list) would remove. Nothing is changed. */
+  async deleteImpact(participantIds: string[], actor: SessionUser) {
+    const ids = (await this.prisma.participant.findMany({ where: { id: { in: participantIds }, scope: scopeOf(actor) }, select: { id: true } })).map(
+      (p) => p.id,
+    );
+    const [attendanceRecords, classPlaces, inLiveMeeting] = await Promise.all([
+      this.prisma.attendance.count({ where: { participantId: { in: ids } } }),
+      this.prisma.seriesInvitee.count({ where: { participantId: { in: ids } } }),
+      this.prisma.meetingInvitee.count({ where: { participantId: { in: ids }, meeting: { status: MeetingStatus.LIVE } } }),
+    ]);
+    return { people: ids.length, attendanceRecords, classPlaces, inLiveMeeting };
+  }
+
+  /**
+   * Deletes people for good: they leave every class and meeting list, and their
+   * attendance (with its history) is erased. Join records in past meetings are
+   * kept without the link to the person. Refused while one of them is on a live meeting.
+   */
+  async remove(participantIds: string[], actor: SessionUser) {
+    const impact = await this.deleteImpact(participantIds, actor);
+    if (!impact.people) throw new BadRequestException('None of the selected participants were found. Refresh and try again.');
+    if (impact.inLiveMeeting) throw new BadRequestException('Some of these people are on the list of a meeting that is live now. Try again after it ends.');
+    const res = await this.prisma.participant.deleteMany({ where: { id: { in: participantIds }, scope: scopeOf(actor) } });
+    await this.audit(actor, 'participant.delete', null, { count: res.count, attendanceRecords: impact.attendanceRecords, participantIds });
+    return { deleted: res.count, attendanceRecords: impact.attendanceRecords };
+  }
+
   private audit(actor: SessionUser, action: string, targetId: string | null, metadata: object) {
     return this.prisma.auditLog.create({
       data: {

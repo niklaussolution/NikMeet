@@ -7,6 +7,14 @@ import { api, Participant } from '@/lib/api';
 import { ParticipantForm } from './ParticipantForm';
 import { ImportWizard } from './ImportWizard';
 import { classLabel, useClassOptions } from '@/components/useClasses';
+import { DeleteDialog } from '@/components/DeleteDialog';
+
+interface DeleteImpact {
+  people: number;
+  attendanceRecords: number;
+  classPlaces: number;
+  inLiveMeeting: number;
+}
 
 type StatusFilter = 'active' | 'inactive' | 'all';
 
@@ -44,6 +52,8 @@ function ParticipantsDirectory() {
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [bulkClass, setBulkClass] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  /** People about to be deleted, with what that would remove. */
+  const [deleting, setDeleting] = useState<{ ids: string[]; label: string; impact: DeleteImpact } | null>(null);
   const cols = 7;
 
   useEffect(() => {
@@ -83,6 +93,15 @@ function ParticipantsDirectory() {
       else next.delete(id);
       return next;
     });
+  }
+
+  async function startDelete(ids: string[], label: string) {
+    try {
+      const impact = await api<DeleteImpact>('/participants/delete/preview', { method: 'POST', body: JSON.stringify({ participantIds: ids }) });
+      setDeleting({ ids, label, impact });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not check what would be deleted.');
+    }
   }
 
   /** Puts the ticked people in the chosen class, or (empty choice) out of every class. */
@@ -212,6 +231,14 @@ function ParticipantsDirectory() {
           <Button variant="secondary" onClick={() => assignTicked(true)} disabled={bulkBusy}>
             Remove from class
           </Button>
+          <Button
+            variant="secondary"
+            className="text-red-600"
+            disabled={bulkBusy}
+            onClick={() => startDelete([...ticked], `${ticked.size} ${ticked.size === 1 ? 'participant' : 'participants'}`)}
+          >
+            Delete selected
+          </Button>
         </div>
       )}
 
@@ -299,6 +326,9 @@ function ParticipantsDirectory() {
                   <Button variant="ghost" onClick={() => toggleActive(p)}>
                     {p.isActive ? 'Deactivate' : 'Reactivate'}
                   </Button>
+                  <Button variant="ghost" className="text-red-600" onClick={() => startDelete([p.id], p.name)}>
+                    Delete
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -335,6 +365,44 @@ function ParticipantsDirectory() {
           }}
         />
       </Modal>
+
+      <DeleteDialog
+        open={!!deleting}
+        title={deleting && deleting.ids.length > 1 ? `Delete ${deleting.label}?` : 'Delete participant?'}
+        confirmLabel="Delete"
+        typeToConfirm={deleting && deleting.impact.attendanceRecords > 0 ? 'DELETE' : undefined}
+        message={
+          deleting && (
+            <>
+              <p>
+                <b>{deleting.label}</b> will be removed from your participant list
+                {deleting.impact.classPlaces > 0 ? ', from their classes and from upcoming sessions' : ''}.
+              </p>
+              {deleting.impact.attendanceRecords > 0 ? (
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700">
+                  {deleting.impact.attendanceRecords} attendance record{deleting.impact.attendanceRecords === 1 ? '' : 's'} will be erased with them. Download
+                  the attendance register first if you need it.
+                </p>
+              ) : (
+                <p>They have no attendance records.</p>
+              )}
+              {deleting.impact.inLiveMeeting > 0 && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">Some of them are on a meeting that is live now. Delete after it ends.</p>
+              )}
+              <p>This cannot be undone. To only hide someone from lists, use Deactivate instead.</p>
+            </>
+          )
+        }
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting) return;
+          const r = await api<{ deleted: number }>('/participants/delete', { method: 'POST', body: JSON.stringify({ participantIds: deleting.ids }) });
+          setToast(`${r.deleted} deleted`);
+          setTicked((cur) => new Set([...cur].filter((id) => !deleting.ids.includes(id))));
+          setDeleting(null);
+          load();
+        }}
+      />
 
       <Modal open={importOpen} title="Import participants from a sheet" onClose={() => setImportOpen(false)} wide>
         <ImportWizard

@@ -150,3 +150,11 @@ export class AssignClassDto {
   @IsUUID()
   seriesId?: string | null;
 }
+
+export class DeleteParticipantsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(1000)
+  @IsUUID('all', { each: true })
+  participantIds: string[];
+}

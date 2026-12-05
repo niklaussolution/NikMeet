@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import { scopeOf, type SessionUser } from '../auth/auth.service';
-import { AssignClassDto, CreateParticipantDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
+import { AssignClassDto, CreateParticipantDto, DeleteParticipantsDto, ImportCommitDto, ListParticipantsQuery, UpdateParticipantDto } from './participants.dto';
 import { ParticipantsService } from './participants.service';
 import { parseParticipantSheet } from './sheet-parser';
 
@@ -38,6 +38,20 @@ export class ParticipantsController {
   @Get('classes')
   classes(@CurrentUser() user: SessionUser) {
     return this.participants.classes(user);
+  }
+
+  /** What deleting these people would remove (attendance, class places); changes nothing. */
+  @Post('delete/preview')
+  @HttpCode(200)
+  deletePreview(@Body() dto: DeleteParticipantsDto, @CurrentUser() user: SessionUser) {
+    return this.participants.deleteImpact(dto.participantIds, user);
+  }
+
+  /** Deletes people from the actor's own list, with their attendance history. */
+  @Post('delete')
+  @HttpCode(200)
+  remove(@Body() dto: DeleteParticipantsDto, @CurrentUser() user: SessionUser) {
+    return this.participants.remove(dto.participantIds, user);
   }
 
   @Post('assign')
