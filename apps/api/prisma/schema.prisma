@@ -173,6 +173,7 @@ model Meeting {
 model MeetingInvitee {
   meetingId     String   @db.Uuid
   participantId String   @db.Uuid
+  isCohost      Boolean  @default(false) // made co-host when they join (admin's choice, max 2)
   addedAt       DateTime @default(now())
 
   meeting     Meeting     @relation(fields: [meetingId], references: [id], onDelete: Cascade)
@@ -260,6 +261,7 @@ enum AttendanceStatus {
   UNMARKED
   PRESENT
   ABSENT
+  CUSTOM // the host's own word for it, kept in Attendance.remarks (e.g. "Late", "Medical leave")
 }
 
 enum ActorType {

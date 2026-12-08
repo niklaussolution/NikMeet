@@ -1,7 +1,16 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
-import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import {
+  AddPeopleDto,
+  CreateMeetingDto,
+  CreateSeriesDto,
+  ListMeetingsQuery,
+  MoveStudentsDto,
+  SetCohostDto,
+  UpdateMeetingDto,
+  UpdateSeriesDto,
+} from './meetings.dto';
 import { MeetingsService } from './meetings.service';
 import { JOIN_CODE_RE } from './join-code';
 
@@ -54,6 +63,31 @@ export class MeetingsController {
   @UserRoles('ADMIN', 'TRAINER')
   regenerateLink(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.regenerateMeetingLink(id, user);
+  }
+
+  // People fed straight into an upcoming/live meeting (admin).
+  @Post(':id/people')
+  @HttpCode(200)
+  @UserRoles('ADMIN')
+  addPeople(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddPeopleDto, @CurrentUser() user: SessionUser) {
+    return this.meetings.addPeople(id, dto, user);
+  }
+
+  @Patch(':id/people/:participantId')
+  @UserRoles('ADMIN')
+  setCohost(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('participantId', ParseUUIDPipe) participantId: string,
+    @Body() dto: SetCohostDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    return this.meetings.setPersonCohost(id, participantId, dto.cohost, user);
+  }
+
+  @Delete(':id/people/:participantId')
+  @UserRoles('ADMIN')
+  removePerson(@Param('id', ParseUUIDPipe) id: string, @Param('participantId', ParseUUIDPipe) participantId: string, @CurrentUser() user: SessionUser) {
+    return this.meetings.removePerson(id, participantId, user);
   }
 }
 

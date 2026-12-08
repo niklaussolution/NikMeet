@@ -1,12 +1,25 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { AdmissionStatus, AttendeeRole, AttendeeType, MeetingStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LivekitService, MediaKind } from '../livekit/livekit.service';
 import type { Member } from './meeting-access.guard';
 import { auditMeeting } from './join.service';
 
-export const MAX_COHOSTS = 2;
+import { MAX_COHOSTS } from '../meetings/cohosts';
+export { MAX_COHOSTS };
 const CHAT_HISTORY = 200;
+/** Chat is kept for this long after a meeting ends, then deleted. */
+const CHAT_KEEP_AFTER_END_MS = 60 * 60 * 1000;
+const CHAT_CLEANUP_EVERY_MS = 5 * 60 * 1000;
 
 export interface ChatPayload {
   id: string;
@@ -21,11 +34,41 @@ export interface ChatPayload {
  * real-time updates (room metadata, participant attributes, data messages).
  */
 @Injectable()
-export class LiveService {
+export class LiveService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger(LiveService.name);
+  private cleanupTimer?: NodeJS.Timeout;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly livekit: LivekitService,
   ) {}
+
+  onModuleInit() {
+    const run = () => this.deleteOldChat().catch((e) => this.log.error(`chat cleanup failed: ${e.message}`));
+    run();
+    this.cleanupTimer = setInterval(run, CHAT_CLEANUP_EVERY_MS);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.cleanupTimer);
+  }
+
+  /** Chat messages go one hour after their meeting ended (or was cancelled). */
+  async deleteOldChat() {
+    const before = new Date(Date.now() - CHAT_KEEP_AFTER_END_MS);
+    const r = await this.prisma.chatMessage.deleteMany({
+      where: {
+        meeting: {
+          OR: [
+            { status: MeetingStatus.ENDED, endedAt: { lt: before } },
+            { status: MeetingStatus.ENDED, endedAt: null, updatedAt: { lt: before } },
+            { status: MeetingStatus.CANCELLED, updatedAt: { lt: before } },
+          ],
+        },
+      },
+    });
+    if (r.count) this.log.log(`deleted ${r.count} chat messages of ended meetings`);
+  }
 
   private async liveMeeting(meetingId: string) {
     const m = await this.prisma.meeting.findUnique({

@@ -13,6 +13,7 @@ import { AdmissionStatus, AttendeeRole, AttendeeType, ConnectionState, MeetingSt
 import { randomUUID } from 'crypto';
 import type { WebhookEvent } from 'livekit-server-sdk';
 import { PrismaService } from '../prisma/prisma.service';
+import { MAX_COHOSTS } from '../meetings/cohosts';
 import { MeetingsService } from '../meetings/meetings.service';
 import { isValidEmail, normalizeEmail, normalizeName } from '../participants/normalize';
 import { CapacityService } from '../capacity/capacity.service';
@@ -158,7 +159,26 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
     if (a.admission === AdmissionStatus.REMOVED) throw new ForbiddenException('You were removed from this meeting.');
     if (a.admission !== AdmissionStatus.ADMITTED) throw new ForbiddenException('Please wait for the host to let you in.');
     if (a.meeting.status !== MeetingStatus.LIVE) throw new ConflictException('The meeting has not started yet.');
-    return this.issueMediaToken(a, a.meeting);
+    return this.issueMediaToken(await this.presetCohost(a), a.meeting);
+  }
+
+  /**
+   * The admin may mark a listed person as co-host before the meeting. Once the
+   * host has let them in, they join as co-host (while there is room for one).
+   */
+  private async presetCohost<T extends { id: string; meetingId: string; participantId: string | null; type: AttendeeType; role: AttendeeRole }>(
+    a: T,
+  ): Promise<T> {
+    if (a.type !== AttendeeType.LISTED || a.role !== AttendeeRole.PARTICIPANT || !a.participantId) return a;
+    const invite = await this.prisma.meetingInvitee.findUnique({
+      where: { meetingId_participantId: { meetingId: a.meetingId, participantId: a.participantId } },
+      select: { isCohost: true },
+    });
+    if (!invite?.isCohost) return a;
+    const cohosts = await this.prisma.meetingAttendee.count({ where: { meetingId: a.meetingId, role: AttendeeRole.COHOST } });
+    if (cohosts >= MAX_COHOSTS) return a;
+    await this.prisma.meetingAttendee.update({ where: { id: a.id }, data: { role: AttendeeRole.COHOST } });
+    return { ...a, role: AttendeeRole.COHOST };
   }
 
   private async issueMediaToken(
@@ -216,7 +236,14 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
     if (existing) {
       host = await this.prisma.meetingAttendee.update({
         where: { id: existing.id },
-        data: { type: AttendeeType.HOST, role: AttendeeRole.HOST, admission: AdmissionStatus.ADMITTED, hostUserId: user.id, displayName: user.name, participantId: null },
+        data: {
+          type: AttendeeType.HOST,
+          role: AttendeeRole.HOST,
+          admission: AdmissionStatus.ADMITTED,
+          hostUserId: user.id,
+          displayName: user.name,
+          participantId: null,
+        },
       });
     } else {
       const id = randomUUID();

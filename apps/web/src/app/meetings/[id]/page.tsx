@@ -6,7 +6,10 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
-import { InviteeTable } from '@/components/InviteeTable';
+import { MeetingPeople } from '@/components/MeetingPeople';
+import { useSessionUser } from '@/components/AppShell';
+import { downloadMeetingPdf } from '@/lib/meetingPdf';
+import { FiDownload, FiFileText } from 'react-icons/fi';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { DeleteDialog, meetingDeleteCopy } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
@@ -32,6 +35,19 @@ function MeetingView() {
   const [m, setM] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const isAdmin = useSessionUser()?.role === 'ADMIN';
+
+  async function pdf() {
+    setPdfBusy(true);
+    try {
+      await downloadMeetingPdf(id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not make the PDF.');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
 
   const load = useCallback(() => {
     api<MeetingDetail>(`/meetings/${id}`)
@@ -110,6 +126,11 @@ function MeetingView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {(m.status === 'LIVE' || m.status === 'ENDED') && (
+            <Button variant="secondary" disabled={pdfBusy} onClick={pdf}>
+              <FiFileText aria-hidden /> {pdfBusy ? 'Making PDF…' : 'Download PDF'}
+            </Button>
+          )}
           {m.status === 'LIVE' && (
             <>
               <Link href={`/meetings/${m.id}/live`}>
@@ -200,18 +221,24 @@ function MeetingView() {
                   : 'Changes made now are flagged as “edited later” and kept in the history.'}
               </p>
             </div>
-            <a href={`/api/meetings/${m.id}/attendance/export.csv`} className="text-sm font-medium text-brand-600 hover:underline">
-              Download CSV
+            <a
+              href={`/api/meetings/${m.id}/attendance/export.csv`}
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
+            >
+              <FiDownload aria-hidden /> Download CSV
             </a>
           </div>
           <AttendanceSheet call={meetingCall} pollMs={m.status === 'LIVE' ? 10000 : undefined} />
         </section>
       )}
 
-      <section className="mt-6">
-        <h2 className="mb-3 font-semibold">Expected participants · {m.invitees.length}</h2>
-        <InviteeTable people={m.invitees} />
-      </section>
+      <MeetingPeople
+        meetingId={m.id}
+        people={m.invitees}
+        // Admins feed people straight into their own upcoming or live meetings.
+        canEdit={isAdmin && !m.seriesId && (m.status === 'SCHEDULED' || m.status === 'LIVE')}
+        onChanged={load}
+      />
     </div>
   );
 }

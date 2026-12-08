@@ -19,6 +19,9 @@ import {
 import { RoomEvent, Track, type Participant } from 'livekit-client';
 import { useMyRole, useRoomApi, useRoomState } from './roomHooks';
 import { IS_PHONE } from './useLocalMedia';
+import { FaHand } from 'react-icons/fa6';
+import { FiVideoOff, FiX } from 'react-icons/fi';
+import { MdOutlinePushPin, MdPushPin } from 'react-icons/md';
 
 // ------------------------------------------------------------------- pins
 
@@ -174,7 +177,8 @@ function PinBanner({ identity, name, byMe }: { identity: string; name: string; b
     <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-2">
       <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full bg-black/55 py-1 pl-3 pr-1 text-xs text-white backdrop-blur">
         <span className="truncate">
-          📌 {name} · {byMe ? 'pinned for you' : 'pinned by the host'}
+          <MdPushPin className="mr-1 inline" aria-hidden />
+          {name} · {byMe ? 'pinned for you' : 'pinned by the host'}
         </span>
         {byMe ? (
           <button onClick={() => pins.setMine(null)} className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 font-medium hover:bg-white/25">
@@ -208,13 +212,17 @@ export function Tile() {
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {attributes?.hand && (
           <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm" title="Hand raised">
-            ✋
+            <FaHand className="text-slate-900" aria-hidden />
           </span>
         )}
         {(role === 'HOST' || role === 'COHOST') && (
           <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">{role === 'HOST' ? 'Host' : 'Co-host'}</span>
         )}
-        {id && pins.spotlight === id && <span className="rounded-md bg-brand-600 px-1.5 py-0.5 text-xs text-white">📌 Pinned</span>}
+        {id && pins.spotlight === id && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-brand-600 px-1.5 py-0.5 text-xs text-white">
+            <MdPushPin aria-hidden /> Pinned
+          </span>
+        )}
       </div>
       {id && <PinMenu identity={id} name={participant?.name || 'this person'} />}
     </div>
@@ -272,7 +280,7 @@ function PinMenu({ identity, name }: { identity: string; name: string }) {
         aria-expanded={open}
         className={`flex h-8 w-8 items-center justify-center rounded-full text-sm text-white backdrop-blur transition ${mine || everyone ? 'bg-brand-600' : 'bg-black/45 hover:bg-black/65'}`}
       >
-        📌
+        {mine || everyone ? <MdPushPin aria-hidden /> : <MdOutlinePushPin aria-hidden />}
       </button>
       {open && (
         <>
@@ -464,7 +472,7 @@ export function FullscreenTip() {
         Full screen
       </button>
       <button onClick={close} aria-label="Hide tip" className="-m-1 shrink-0 rounded-full p-1.5 text-white/60 hover:bg-white/10 hover:text-white">
-        ✕
+        <FiX aria-hidden />
       </button>
     </div>
   );
@@ -700,7 +708,9 @@ export function ImmersiveStage({ controlsShown }: { controlsShown: boolean }) {
     <div className="pointer-events-none absolute inset-0">
       {!current && (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-white/80">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-3xl">🎥</div>
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-3xl">
+            <FiVideoOff aria-hidden />
+          </div>
           <p className="text-sm">No video yet. It shows here as soon as someone turns on their camera.</p>
         </div>
       )}
@@ -709,7 +719,7 @@ export function ImmersiveStage({ controlsShown }: { controlsShown: boolean }) {
           className={`absolute left-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur transition-all duration-300 ${controlsShown ? 'bottom-24' : 'bottom-3'}`}
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
-          {pinned ? '📌 ' : ''}
+          {pinned && <MdPushPin className="mr-1 inline" aria-hidden />}
           {current.participant.isLocal ? 'You' : name}
           {screen ? ' · screen' : ''}
         </div>

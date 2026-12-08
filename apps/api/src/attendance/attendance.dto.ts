@@ -5,8 +5,10 @@ export class MarkChangeDto {
   @IsUUID()
   participantId: string;
 
-  @IsIn(['PRESENT', 'ABSENT', 'UNMARKED'])
-  status: 'PRESENT' | 'ABSENT' | 'UNMARKED';
+  @IsIn(['PRESENT', 'ABSENT', 'CUSTOM', 'UNMARKED'])
+  status: 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
+
+  /** For CUSTOM: the status text (e.g. "Late", "Medical leave"). */
 
   @IsOptional()
   @IsString()

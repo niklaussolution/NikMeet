@@ -9,6 +9,8 @@ export interface PersonRef {
   email: string;
   mobile?: string | null;
   isActive?: boolean;
+  /** Admin made them co-host for this meeting (they join as co-host). */
+  isCohost?: boolean;
 }
 
 export interface MeetingListItem {

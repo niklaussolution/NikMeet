@@ -3,16 +3,14 @@
 import '@livekit/components-styles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChatIcon,
   ConnectionStateToast,
   DisconnectButton,
   LayoutContextProvider,
-  LeaveIcon,
   LiveKitRoom,
   RoomAudioRenderer,
   StartAudio,
-  TrackToggle,
   useDataChannel,
+  useTrackToggle,
   useLocalParticipant,
   useParticipantAttributes,
   useParticipants,
@@ -26,6 +24,10 @@ import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
 import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
+import { FaHand } from 'react-icons/fa6';
+import { FiClipboard, FiCornerUpLeft, FiLock, FiMessageSquare, FiMic, FiMicOff, FiMoreHorizontal, FiUsers, FiVideo, FiVideoOff, FiX } from 'react-icons/fi';
+import { MdCallEnd, MdOutlineCameraswitch, MdScreenShare, MdStopScreenShare } from 'react-icons/md';
+import { HandsQueue } from './HandsQueue';
 import {
   FullscreenButton,
   FullscreenProvider,
@@ -501,6 +503,7 @@ function RoomLayout({
             >
               {immersive ? <ImmersiveStage controlsShown={shown} /> : <Stage />}
               {!immersive && <FullscreenTip />}
+              <HandsQueue notify={notify} top={immersive} />
               <Reactions />
               <ChatPopups
                 lifted={immersive && shown}
@@ -519,61 +522,55 @@ function RoomLayout({
               onPointerDown={immersive ? showControls : undefined}
             >
               <div className="nm-dock nm-dock-inner flex items-center gap-1 rounded-full p-1.5 sm:gap-2 sm:p-2">
-                <TrackToggle
+                <MediaToggle
                   source={Track.Source.Microphone}
-                  showIcon
-                  className="nm-ctl"
-                  aria-label="Microphone"
+                  label="Mic"
+                  spoken="Microphone"
+                  on={<FiMic aria-hidden />}
+                  off={<FiMicOff aria-hidden />}
                   onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
-                >
-                  <span className="nm-ctl-label">Mic</span>
-                </TrackToggle>
-                <TrackToggle
+                />
+                <MediaToggle
                   source={Track.Source.Camera}
-                  showIcon
-                  className="nm-ctl"
-                  aria-label="Camera"
+                  label="Camera"
+                  spoken="Camera"
+                  on={<FiVideo aria-hidden />}
+                  off={<FiVideoOff aria-hidden />}
                   onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}
-                >
-                  <span className="nm-ctl-label">Camera</span>
-                </TrackToggle>
+                />
                 {canScreenShare && (
-                  <TrackToggle
+                  <MediaToggle
                     source={Track.Source.ScreenShare}
-                    showIcon
-                    className="nm-ctl"
-                    aria-label="Share screen"
-                    captureOptions={{
-                      audio: true,
-                      selfBrowserSurface: 'exclude',
-                    }}
+                    label="Share"
+                    spoken="Share screen"
+                    on={<MdStopScreenShare aria-hidden />}
+                    off={<MdScreenShare aria-hidden />}
+                    captureOptions={{ audio: true, selfBrowserSurface: 'exclude' }}
                     onDeviceError={(e) =>
                       notify(e.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : `Could not share the screen (${e.message}).`)
                     }
-                  >
-                    <span className="nm-ctl-label">Share</span>
-                  </TrackToggle>
+                  />
                 )}
                 <HandButton notify={notify} />
                 <div className="hidden sm:block">
                   <ReactionPicker />
                 </div>
                 <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
-                  <ChatIcon />
+                  <FiMessageSquare className="text-lg" aria-hidden />
                 </BarButton>
                 <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
-                  <PeopleIcon />
+                  <FiUsers className="text-lg" aria-hidden />
                 </BarButton>
                 {marksAttendance && (
                   <div className="hidden sm:block">
                     <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
-                      <ClipboardIcon />
+                      <FiClipboard className="text-lg" aria-hidden />
                     </BarButton>
                   </div>
                 )}
                 <MoreMenu staff={marksAttendance} onAttendance={() => toggle('attendance')} />
                 <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
-                  <LeaveIcon />
+                  <MdCallEnd className="text-xl" aria-hidden />
                   <span className="nm-ctl-label">Leave</span>
                 </DisconnectButton>
               </div>
@@ -697,7 +694,7 @@ function ChatPopups({
               <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">{p.body}</span>
             </button>
             <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-white/60 hover:bg-white/10 hover:text-white">
-              ✕
+              <FiX aria-hidden />
             </button>
           </div>
           {canSend &&
@@ -726,7 +723,7 @@ function ChatPopups({
                 onClick={() => startReply(p.id)}
                 className="mt-2 rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
               >
-                ↩ Reply
+                <FiCornerUpLeft className="inline" aria-hidden /> Reply
               </button>
             ))}
           {error && replyTo === p.id && <p className="mt-1 text-xs text-red-300">{error}</p>}
@@ -820,7 +817,11 @@ function Header({ title, shareCode, notify, overlay }: { title: string; shareCod
           <span>
             Live · {count} {count === 1 ? 'person' : 'people'}
           </span>
-          {locked && <span className="rounded-full bg-amber-500/20 px-2 text-amber-300">🔒 Locked</span>}
+          {locked && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 text-amber-300">
+              <FiLock aria-hidden /> Locked
+            </span>
+          )}
           {role === 'COHOST' && <span className="rounded-full bg-brand-500/40 px-2 text-brand-50">Co-host</span>}
           {role === 'HOST' && <span className="rounded-full bg-white/15 px-2">Host</span>}
         </div>
@@ -888,6 +889,33 @@ function Header({ title, shareCode, notify, overlay }: { title: string; shareCod
 
 // ---------------------------------------------------------- bar controls
 
+/** Mic / camera / screen share button with our own icons for on and off. */
+function MediaToggle({
+  source,
+  label,
+  spoken,
+  on,
+  off,
+  captureOptions,
+  onDeviceError,
+}: {
+  source: Track.Source.Microphone | Track.Source.Camera | Track.Source.ScreenShare;
+  label: string;
+  spoken: string;
+  on: React.ReactNode;
+  off: React.ReactNode;
+  captureOptions?: Parameters<typeof useTrackToggle>[0]['captureOptions'];
+  onDeviceError?: (e: Error) => void;
+}) {
+  const { buttonProps, enabled } = useTrackToggle({ source, captureOptions, onDeviceError } as Parameters<typeof useTrackToggle>[0]);
+  return (
+    <button {...buttonProps} className="lk-button nm-ctl" aria-label={spoken} title={`${spoken} ${enabled ? 'on' : 'off'}`}>
+      <span className="text-lg leading-none">{enabled ? on : off}</span>
+      <span className="nm-ctl-label">{label}</span>
+    </button>
+  );
+}
+
 function BarButton({
   label,
   active,
@@ -942,7 +970,7 @@ function HandButton({ notify }: { notify: (t: string) => void }) {
   }
   return (
     <BarButton label={raised ? 'Lower hand' : 'Raise hand'} active={raised} onClick={toggle} aria-disabled={busy}>
-      <span className={`text-lg leading-none ${raised ? 'nm-wave' : ''}`}>✋</span>
+      <FaHand className={`text-lg ${raised ? 'nm-wave text-amber-300' : ''}`} aria-hidden />
     </BarButton>
   );
 }
@@ -978,7 +1006,7 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
   return (
     <div className="relative sm:hidden">
       <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="text-lg leading-none">⋯</span>
+        <FiMoreHorizontal className="text-xl" aria-hidden />
       </BarButton>
       {open && (
         <>
@@ -1001,8 +1029,8 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
               ))}
             </div>
             {isCameraEnabled && cams > 1 && (
-              <button role="menuitem" onClick={flip} className="block w-full px-4 py-3 text-left hover:bg-slate-50">
-                🔄 Switch camera
+              <button role="menuitem" onClick={flip} className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-slate-50">
+                <MdOutlineCameraswitch className="text-lg text-slate-500" aria-hidden /> Switch camera
               </button>
             )}
             {staff && (
@@ -1012,35 +1040,15 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
                   setOpen(false);
                   onAttendance();
                 }}
-                className="block w-full px-4 py-3 text-left hover:bg-slate-50"
+                className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-slate-50"
               >
-                📋 Attendance
+                <FiClipboard className="text-lg text-slate-500" aria-hidden /> Attendance
               </button>
             )}
           </div>
         </>
       )}
     </div>
-  );
-}
-
-function PeopleIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-      <circle cx="6" cy="5" r="2.6" />
-      <path d="M1 13.5c0-2.6 2.2-4.3 5-4.3s5 1.7 5 4.3V14H1z" />
-      <circle cx="11.6" cy="5.6" r="2" opacity=".7" />
-      <path d="M12 9.3c1.9.2 3 1.6 3 3.6V14h-2.6v-.5c0-1.6-.5-3-1.6-3.9.4-.2.8-.3 1.2-.3z" opacity=".7" />
-    </svg>
-  );
-}
-
-function ClipboardIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-      <rect x="3" y="2.5" width="10" height="12" rx="1.5" />
-      <path d="M6 2.5h4v2H6zM5.5 8l1.5 1.5L10.5 6M5.5 11.5h5" />
-    </svg>
   );
 }
 

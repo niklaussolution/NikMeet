@@ -16,6 +16,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export const MAX_INVITEES = 200;
@@ -231,4 +232,34 @@ export class ListMeetingsQuery {
   @Min(1)
   @Max(100)
   pageSize?: number = 30;
+}
+
+/** One person typed in by the admin for a meeting. */
+export class FeedPersonDto {
+  @IsString()
+  @MaxLength(200)
+  name: string;
+
+  @IsString()
+  @MaxLength(254)
+  email: string;
+
+  @IsOptional()
+  @IsBoolean()
+  cohost?: boolean;
+}
+
+/** Admin adds people straight to an upcoming or live meeting by name and email. */
+export class AddPeopleDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => FeedPersonDto)
+  rows: FeedPersonDto[];
+}
+
+export class SetCohostDto {
+  @IsBoolean()
+  cohost: boolean;
 }

@@ -6,7 +6,9 @@ import { SessionUser, scopeOf } from '../auth/auth.service';
 import { generateJoinCode } from './join-code';
 import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
 import { placeInClass } from './batch';
-import { CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { MAX_COHOSTS } from './cohosts';
+import { isValidEmail, normalizeEmail, normalizeName } from '../participants/normalize';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 /** How far ahead recurring sessions are materialised. */
@@ -160,6 +162,7 @@ export class MeetingsService {
         createdAt: true,
         invitees: {
           select: {
+            isCohost: true,
             participant: {
               select: {
                 id: true,
@@ -176,7 +179,105 @@ export class MeetingsService {
     });
     if (!m) throw new NotFoundException('Meeting not found');
     const { invitees, ...rest } = m;
-    return { ...rest, invitees: invitees.map((i) => i.participant) };
+    return { ...rest, invitees: invitees.map((i) => ({ ...i.participant, isCohost: i.isCohost })) };
+  }
+
+  // ------------------------------------------------- people fed by the admin
+
+  /** One-off admin meeting that is still upcoming or live. */
+  private async feedableMeeting(id: string, actor: SessionUser) {
+    await this.assertMeeting(id, actor);
+    const m = await this.prisma.meeting.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, status: true, seriesId: true, invitees: { select: { participantId: true, isCohost: true } } },
+    });
+    if (m.seriesId) throw new BadRequestException('Class sessions take their students from the class.');
+    if (m.status === MeetingStatus.ENDED || m.status === MeetingStatus.CANCELLED) {
+      throw new BadRequestException('People can only be added to an upcoming or live meeting.');
+    }
+    return m;
+  }
+
+  /**
+   * Adds people to a meeting by name and email: they go on the admin's list
+   * (or are found there by email) and on this meeting's list, so attendance
+   * applies to them. Nothing is saved if any row has a problem.
+   */
+  async addPeople(id: string, dto: AddPeopleDto, actor: SessionUser) {
+    const m = await this.feedableMeeting(id, actor);
+    const rowErrors: Record<number, { name?: string; email?: string }> = {};
+    const seen = new Map<string, number>();
+    const rows = dto.rows.map((r, i) => {
+      const name = normalizeName(r.name);
+      const email = normalizeEmail(r.email);
+      const e: { name?: string; email?: string } = {};
+      if (!name) e.name = 'Name is required';
+      else if (name.length > 120) e.name = 'Name is too long (max 120)';
+      if (!email) e.email = 'Email is required';
+      else if (!isValidEmail(email)) e.email = 'Not a valid email';
+      else if (seen.has(email)) e.email = `Same email as row ${seen.get(email)! + 1}`;
+      if (email) seen.set(email, seen.has(email) ? seen.get(email)! : i);
+      if (e.name || e.email) rowErrors[i] = e;
+      return { name, email, cohost: !!r.cohost };
+    });
+    if (Object.keys(rowErrors).length) return { added: 0, rowErrors };
+
+    const scope = scopeOf(actor);
+    const existing = await this.prisma.participant.findMany({
+      where: { scope, email: { in: rows.map((r) => r.email) } },
+      select: { id: true, email: true },
+    });
+    const idByEmail = new Map(existing.map((p) => [p.email, p.id]));
+    const cohostAlready = new Set(m.invitees.filter((i) => i.isCohost).map((i) => i.participantId));
+    const wantCohost = rows.filter((r) => r.cohost && !cohostAlready.has(idByEmail.get(r.email) ?? '')).length;
+    if (cohostAlready.size + wantCohost > MAX_COHOSTS) {
+      throw new BadRequestException(`A meeting can have at most ${MAX_COHOSTS} co-hosts.`);
+    }
+
+    let added = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const r of rows) {
+        let pid = idByEmail.get(r.email);
+        if (pid) {
+          await tx.participant.update({ where: { id: pid }, data: { isActive: true } });
+        } else {
+          pid = (await tx.participant.create({ data: { name: r.name, email: r.email, scope, createdById: actor.id }, select: { id: true } })).id;
+        }
+        const before = await tx.meetingInvitee.findUnique({ where: { meetingId_participantId: { meetingId: id, participantId: pid } } });
+        await tx.meetingInvitee.upsert({
+          where: { meetingId_participantId: { meetingId: id, participantId: pid } },
+          create: { meetingId: id, participantId: pid, isCohost: r.cohost },
+          update: { isCohost: r.cohost || before?.isCohost || false },
+        });
+        if (!before) added++;
+        // Already in the live meeting as a guest with this email: now they are on the list.
+        await tx.meetingAttendee.updateMany({
+          where: { meetingId: id, email: r.email, type: 'UNLISTED' },
+          data: { type: 'LISTED', participantId: pid },
+        });
+      }
+    });
+    await this.audit(actor, 'meeting.people.add', 'meeting', id, { count: rows.length });
+    return { added, rowErrors: {} };
+  }
+
+  async setPersonCohost(id: string, participantId: string, cohost: boolean, actor: SessionUser) {
+    const m = await this.feedableMeeting(id, actor);
+    const invite = m.invitees.find((i) => i.participantId === participantId);
+    if (!invite) throw new NotFoundException('That person is not on this meeting’s list.');
+    if (cohost && !invite.isCohost && m.invitees.filter((i) => i.isCohost).length >= MAX_COHOSTS) {
+      throw new BadRequestException(`A meeting can have at most ${MAX_COHOSTS} co-hosts. Remove one first.`);
+    }
+    await this.prisma.meetingInvitee.update({ where: { meetingId_participantId: { meetingId: id, participantId } }, data: { isCohost: cohost } });
+    await this.audit(actor, cohost ? 'meeting.people.cohost' : 'meeting.people.uncohost', 'meeting', id, { participantId });
+    return { ok: true };
+  }
+
+  async removePerson(id: string, participantId: string, actor: SessionUser) {
+    await this.feedableMeeting(id, actor);
+    await this.prisma.meetingInvitee.deleteMany({ where: { meetingId: id, participantId } });
+    await this.audit(actor, 'meeting.people.remove', 'meeting', id, { participantId });
+    return { ok: true };
   }
 
   private async editableMeeting(id: string) {

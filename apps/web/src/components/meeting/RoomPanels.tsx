@@ -6,6 +6,10 @@ import type { Roster, RosterAttendee } from '@/lib/live';
 import { ROLE_LABEL, TYPE_LABEL } from '@/lib/live';
 import type { ChatMessage } from './roomHooks';
 import { useAttributeMap, useMyRole, useRoomApi, useRoomState } from './roomHooks';
+import { FaHand } from 'react-icons/fa6';
+import { FiMic, FiMicOff, FiSend, FiX } from 'react-icons/fi';
+import { MdPanToolAlt } from 'react-icons/md';
+import { useRaisedHands } from './HandsQueue';
 
 const MAX_COHOSTS = 2;
 
@@ -24,8 +28,8 @@ export function PanelShell({ title, onClose, extra, children }: { title: string;
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="flex items-center gap-3">
           {extra}
-          <button onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="rounded-md p-2 text-slate-500 hover:bg-slate-100 md:p-1">
-            ✕
+          <button onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100 md:p-1.5">
+            <FiX className="text-lg" aria-hidden />
           </button>
         </div>
       </div>
@@ -44,6 +48,8 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const { localParticipant } = useLocalParticipant();
+  const myId = localParticipant.attributes?.attendeeId;
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -67,18 +73,34 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
 
   return (
     <PanelShell title="Chat" onClose={onClose}>
-      <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
-        {messages.length === 0 && <p className="text-slate-400">No messages yet.</p>}
-        {messages.map((m) => (
-          <div key={m.id}>
-            <div className="flex items-baseline gap-2">
-              <span className="font-medium">{m.from.name}</span>
-              {ROLE_LABEL[m.from.role] && <span className="text-[11px] font-medium text-brand-600">{ROLE_LABEL[m.from.role]}</span>}
-              <span className="ml-auto text-[11px] text-slate-400">{new Date(m.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-3" aria-live="polite">
+        {messages.length === 0 && <p className="py-6 text-center text-slate-400">No messages yet. Say hello!</p>}
+        {messages.map((m, i) => {
+          // Mine on the right, everyone else on the left; a run from one person shows the name once.
+          const mine = !!myId && m.from.attendeeId === myId;
+          const sameAsPrev = messages[i - 1]?.from.attendeeId === m.from.attendeeId;
+          const time = new Date(m.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          return (
+            <div key={m.id} className={`nm-pop flex flex-col ${mine ? 'items-end' : 'items-start'} ${sameAsPrev ? '' : 'pt-1.5'}`}>
+              {!mine && !sameAsPrev && (
+                <div className="mb-0.5 flex items-baseline gap-1.5 px-1">
+                  <span className="text-xs font-semibold text-slate-700">{m.from.name}</span>
+                  {ROLE_LABEL[m.from.role] && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600">{ROLE_LABEL[m.from.role]}</span>
+                  )}
+                </div>
+              )}
+              <div
+                className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-sm ${
+                  mine ? 'rounded-br-md bg-brand-600 text-white' : 'rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200'
+                }`}
+              >
+                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                <p className={`mt-0.5 text-right text-[10px] ${mine ? 'text-white/70' : 'text-slate-400'}`}>{time}</p>
+              </div>
             </div>
-            <p className="whitespace-pre-wrap break-words text-slate-700">{m.body}</p>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <form onSubmit={submit} className="border-t border-slate-200 p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         {!chatEnabled && (
@@ -107,9 +129,10 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
           <button
             type="submit"
             disabled={!canSend || sending || !text.trim()}
-            className="rounded-lg bg-brand-600 px-3 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+            aria-label="Send"
+            className="flex w-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700 active:scale-95 disabled:opacity-50"
           >
-            Send
+            <FiSend aria-hidden />
           </button>
         </div>
       </form>
@@ -139,14 +162,14 @@ export function ParticipantPeoplePanel({ onClose }: { onClose: () => void }) {
               {p.name || 'Guest'}
               {p.identity === localParticipant.identity && <span className="font-normal text-slate-500"> (you)</span>}
             </span>
-            {hands[p.identity] && <span title="Hand raised">✋</span>}
+            {hands[p.identity] && <FaHand className="text-amber-500" title="Hand raised" />}
             {ROLE_LABEL[(roles[p.identity] as keyof typeof ROLE_LABEL) ?? 'PARTICIPANT'] && (
               <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-700">
                 {ROLE_LABEL[roles[p.identity] as keyof typeof ROLE_LABEL]}
               </span>
             )}
             <span className={p.isMicrophoneEnabled ? 'text-slate-500' : 'text-red-500'} title={p.isMicrophoneEnabled ? 'Microphone on' : 'Microphone off'}>
-              {p.isMicrophoneEnabled ? '🎙' : '🔇'}
+              {p.isMicrophoneEnabled ? <FiMic aria-hidden /> : <FiMicOff aria-hidden />}
             </span>
           </div>
         ))}
@@ -172,6 +195,7 @@ export function StaffPeoplePanel({
   const isHost = myRole === 'HOST';
   const hands = useAttributeMap('hand');
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  const raised = useRaisedHands();
 
   async function run(ids: string[], path: string, body?: object, done?: string) {
     setBusy((s) => new Set([...s, ...ids]));
@@ -211,6 +235,38 @@ export function StaffPeoplePanel({
     >
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {roster?.locked && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Meeting is locked: new people cannot ask to join.</p>}
+        {raised.length > 0 && (
+          <Section
+            title={`Raised hands · ${raised.length}`}
+            action={
+              raised.length > 1 ? (
+                <button
+                  className="text-xs font-medium text-brand-600 hover:underline"
+                  onClick={() => raised.forEach((h) => h.attendeeId && run([h.attendeeId], `/live/attendees/${h.attendeeId}/lower-hand`))}
+                >
+                  Lower all
+                </button>
+              ) : undefined
+            }
+          >
+            <ol className="overflow-hidden rounded-xl bg-amber-50 ring-1 ring-amber-200">
+              {raised.map((h, i) => (
+                <li key={h.identity} className="flex items-center gap-2 border-b border-amber-100 px-3 py-2 last:border-0">
+                  <span className="w-4 text-xs text-amber-700">{i + 1}</span>
+                  <FaHand className="shrink-0 text-amber-500" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate font-medium">{h.name}</span>
+                  <SmallButton
+                    disabled={!h.attendeeId || busy.has(h.attendeeId)}
+                    onClick={() => h.attendeeId && run([h.attendeeId], `/live/attendees/${h.attendeeId}/lower-hand`)}
+                    className="inline-flex items-center gap-1 bg-white"
+                  >
+                    <MdPanToolAlt className="rotate-180" aria-hidden /> Lower hand
+                  </SmallButton>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        )}
         <Section title={`Waiting to join · ${waiting.length}`}>
           {waiting.length === 0 ? (
             <Empty>No one is waiting.</Empty>
@@ -378,7 +434,7 @@ function Person({ a, note, hand, children }: { a: RosterAttendee; note?: string;
     <div className="border-b border-slate-100 py-2 last:border-0">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{a.displayName}</span>
-        {hand && <span title="Hand raised">✋</span>}
+        {hand && <FaHand className="shrink-0 text-amber-500" title="Hand raised" />}
         {a.role === 'COHOST' && <span className="shrink-0 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-700">Co-host</span>}
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge}`}>{TYPE_LABEL[a.type]}</span>
       </div>

@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { FiCheck, FiEdit3, FiMinus, FiSearch, FiX } from 'react-icons/fi';
 import { formatTime } from '@/lib/meetings';
 
-export type AttStatus = 'PRESENT' | 'ABSENT' | 'UNMARKED';
+export type AttStatus = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
 
 export interface AttendanceRow {
   participant: { id: string; name: string; email: string };
@@ -20,7 +21,7 @@ export interface MeetingAttendance {
   meeting: { id: string; title: string; status: 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED' };
   canEdit: boolean;
   editNote: string | null;
-  summary: { total: number; present: number; absent: number; unmarked: number };
+  summary: { total: number; present: number; absent: number; custom?: number; unmarked: number };
   rows: AttendanceRow[];
 }
 
@@ -63,8 +64,14 @@ export function AttendanceSheet({ call, pollMs, compact = false }: { call: Call;
     }
     setBusy(true);
     // Optimistic: show the change at once; the server's answer replaces it.
-    const byId = new Map(changes.map((c) => [c.participantId, c.status]));
-    setData({ ...data, rows: data.rows.map((r) => (byId.has(r.participant.id) ? { ...r, status: byId.get(r.participant.id)! } : r)) });
+    const byId = new Map(changes.map((c) => [c.participantId, c]));
+    setData({
+      ...data,
+      rows: data.rows.map((r) => {
+        const c = byId.get(r.participant.id);
+        return c ? { ...r, status: c.status, remarks: c.remarks !== undefined ? c.remarks : r.remarks } : r;
+      }),
+    });
     try {
       setData(
         await call<MeetingAttendance>('/attendance', {
@@ -93,6 +100,7 @@ export function AttendanceSheet({ call, pollMs, compact = false }: { call: Call;
       <div className="flex flex-wrap gap-2">
         <Chip cls="bg-emerald-50 text-emerald-800">Present {data.summary.present}</Chip>
         <Chip cls="bg-red-50 text-red-700">Absent {data.summary.absent}</Chip>
+        {!!data.summary.custom && <Chip cls="bg-violet-50 text-violet-700">Custom {data.summary.custom}</Chip>}
         <Chip cls="bg-slate-100 text-slate-700">Not marked {data.summary.unmarked}</Chip>
         <Chip cls="bg-white text-slate-500 ring-1 ring-slate-200">Total {data.summary.total}</Chip>
       </div>
@@ -131,13 +139,16 @@ export function AttendanceSheet({ call, pollMs, compact = false }: { call: Call;
           )}
 
           {data.rows.length > 8 && (
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name or email"
-              aria-label="Search attendance"
-              className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-1.5 outline-none focus:border-brand-500"
-            />
+            <div className="relative mt-3">
+              <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or email"
+                aria-label="Search attendance"
+                className="w-full rounded-lg border border-slate-300 py-1.5 pl-9 pr-3 outline-none focus:border-brand-500"
+              />
+            </div>
           )}
 
           <ul className="mt-3 divide-y divide-slate-100">
@@ -146,14 +157,33 @@ export function AttendanceSheet({ call, pollMs, compact = false }: { call: Call;
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{r.participant.name}</span>
-                    {r.editedAfterMeeting && <span className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800" title="Changed after the meeting ended">edited later</span>}
+                    {r.status === 'CUSTOM' && r.remarks && (
+                      <span className="truncate rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">{r.remarks}</span>
+                    )}
+                    {r.editedAfterMeeting && (
+                      <span className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800" title="Changed after the meeting ended">
+                        edited later
+                      </span>
+                    )}
                   </div>
                   <div className="truncate text-xs text-slate-500">
                     <Evidence r={r} />
-                    {r.markedByName && r.status !== 'UNMARKED' && <> · by {r.markedByName}{r.markedByType === 'COHOST' ? ' (co-host)' : ''}</>}
+                    {r.markedByName && r.status !== 'UNMARKED' && (
+                      <>
+                        {' '}
+                        · by {r.markedByName}
+                        {r.markedByType === 'COHOST' ? ' (co-host)' : ''}
+                      </>
+                    )}
                   </div>
                 </div>
-                <StatusToggle value={r.status} disabled={!data.canEdit || busy} name={r.participant.name} onChange={(s) => mark([{ participantId: r.participant.id, status: s }])} />
+                <StatusToggle
+                  value={r.status}
+                  remarks={r.remarks}
+                  disabled={!data.canEdit || busy}
+                  name={r.participant.name}
+                  onChange={(s, remarks) => mark([{ participantId: r.participant.id, status: s, ...(remarks !== undefined ? { remarks } : {}) }])}
+                />
               </li>
             ))}
           </ul>
@@ -169,30 +199,78 @@ function Evidence({ r }: { r: AttendanceRow }) {
   if (!e.joined) return <span>Did not join</span>;
   return (
     <span>
-      Joined {e.firstJoinedAt ? formatTime(e.firstJoinedAt) : ''} · {e.minutes} min{e.reconnects > 0 ? ` · ${e.reconnects} reconnect${e.reconnects === 1 ? '' : 's'}` : ''}
+      Joined {e.firstJoinedAt ? formatTime(e.firstJoinedAt) : ''} · {e.minutes} min
+      {e.reconnects > 0 ? ` · ${e.reconnects} reconnect${e.reconnects === 1 ? '' : 's'}` : ''}
     </span>
   );
 }
 
-function StatusToggle({ value, disabled, name, onChange }: { value: AttStatus; disabled: boolean; name: string; onChange: (s: AttStatus) => void }) {
-  const opt = (s: AttStatus, label: string, on: string, spoken = label) => (
+/** Present / Absent / Custom (your own word, e.g. "Late") / not marked. */
+function StatusToggle({
+  value,
+  remarks,
+  disabled,
+  name,
+  onChange,
+}: {
+  value: AttStatus;
+  remarks: string | null;
+  disabled: boolean;
+  name: string;
+  onChange: (s: AttStatus, remarks?: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const opt = (s: AttStatus, label: string, icon: React.ReactNode, on: string, onClick?: () => void) => (
     <button
       type="button"
       role="radio"
       aria-checked={value === s}
-      aria-label={`${spoken}: ${name}`}
+      aria-label={`${label}: ${name}`}
+      title={label}
       disabled={disabled}
-      onClick={() => value !== s && onChange(s)}
-      className={`px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed ${value === s ? on : 'bg-white text-slate-500 hover:bg-slate-50'} ${disabled && value !== s ? 'opacity-50' : ''}`}
+      onClick={onClick ?? (() => value !== s && onChange(s))}
+      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed ${value === s ? on : 'bg-white text-slate-500 hover:bg-slate-50'} ${disabled && value !== s ? 'opacity-50' : ''}`}
     >
-      {label}
+      {icon}
+      {s !== 'UNMARKED' && <span className="hidden sm:inline">{label}</span>}
     </button>
   );
+  function save(e?: React.FormEvent) {
+    e?.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    setEditing(false);
+    onChange('CUSTOM', t);
+  }
   return (
-    <div role="radiogroup" aria-label={`Attendance for ${name}`} className="inline-flex shrink-0 self-start overflow-hidden rounded-lg border border-slate-300">
-      {opt('PRESENT', 'Present', 'bg-emerald-600 text-white')}
-      {opt('ABSENT', 'Absent', 'bg-red-600 text-white')}
-      {opt('UNMARKED', '–', 'bg-slate-200 text-slate-700', 'Not marked')}
+    <div className="flex shrink-0 flex-col items-end gap-1.5 self-start">
+      <div role="radiogroup" aria-label={`Attendance for ${name}`} className="inline-flex overflow-hidden rounded-lg border border-slate-300">
+        {opt('PRESENT', 'Present', <FiCheck aria-hidden />, 'bg-emerald-600 text-white')}
+        {opt('ABSENT', 'Absent', <FiX aria-hidden />, 'bg-red-600 text-white')}
+        {opt('CUSTOM', 'Custom', <FiEdit3 aria-hidden />, 'bg-violet-600 text-white', () => {
+          setText(value === 'CUSTOM' ? (remarks ?? '') : '');
+          setEditing((o) => !o);
+        })}
+        {opt('UNMARKED', 'Not marked', <FiMinus aria-hidden />, 'bg-slate-200 text-slate-700')}
+      </div>
+      {editing && !disabled && (
+        <form onSubmit={save} className="flex items-center gap-1.5">
+          <input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
+            maxLength={60}
+            placeholder="e.g. Late, Leave"
+            aria-label={`Custom attendance for ${name}`}
+            className="w-36 rounded-lg border border-violet-300 px-2.5 py-1 text-xs outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+          />
+          <button type="submit" disabled={!text.trim()} className="rounded-lg bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+            Save
+          </button>
+        </form>
+      )}
     </div>
   );
 }

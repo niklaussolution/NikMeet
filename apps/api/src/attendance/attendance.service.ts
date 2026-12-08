@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { Member } from '../join/meeting-access.guard';
 import { addDaysYmd, zonedToUtc } from '../meetings/timezone';
 
-export type MarkStatus = 'PRESENT' | 'ABSENT' | 'UNMARKED';
+export type MarkStatus = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
 
 export interface MarkChange {
   participantId: string;
@@ -138,6 +138,7 @@ export class AttendanceService {
         total: rows.length,
         present: count('PRESENT'),
         absent: count('ABSENT'),
+        custom: count('CUSTOM'),
         unmarked: count('UNMARKED'),
       },
       rows,
@@ -166,6 +167,9 @@ export class AttendanceService {
     const blocked = this.editRule(m.status, member);
     if (blocked) throw new ForbiddenException(blocked);
 
+    for (const c of changes) {
+      if (c.status === 'CUSTOM' && !c.remarks?.trim()) throw new BadRequestException('Type the custom status first.');
+    }
     const ids = [...new Set(changes.map((c) => c.participantId))];
     if (ids.length !== changes.length) throw new BadRequestException('Each person may appear only once.');
     const listed = new Set(m.invitees.map((i) => i.participantId));
@@ -188,7 +192,9 @@ export class AttendanceService {
         for (const c of changes) {
           const prev = byPerson.get(c.participantId);
           const oldStatus = prev?.status ?? AttendanceStatus.UNMARKED;
-          const remarks = c.remarks === undefined ? (prev?.remarks ?? null) : c.remarks.trim() || null;
+          // Leaving a custom status drops its text unless new remarks are given.
+          const kept = prev?.status === AttendanceStatus.CUSTOM && c.status !== 'CUSTOM' ? null : (prev?.remarks ?? null);
+          const remarks = c.remarks === undefined ? kept : c.remarks.trim() || null;
           if (oldStatus === c.status && remarks === (prev?.remarks ?? null)) continue; // nothing to change
           const row = await tx.attendance.upsert({
             where: {
@@ -283,6 +289,7 @@ export class AttendanceService {
         rows: r.rows.map((row) => ({
           participant: row.participant,
           status: row.status,
+          remarks: row.remarks,
           firstJoinedAt: row.evidence.firstJoinedAt,
           lastLeftAt: row.evidence.lastLeftAt,
           minutes: row.evidence.minutes,
@@ -347,7 +354,7 @@ export class AttendanceService {
       for (const p of extra) people.set(p.id, p);
     }
 
-    type Cell = 'PRESENT' | 'ABSENT' | 'UNMARKED' | null; // null = was not on that session's list
+    type Cell = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED' | null; // null = was not on that session's list
     const students = [...people.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => {
@@ -360,6 +367,7 @@ export class AttendanceService {
         const expected = cells.filter((c) => c !== null).length;
         const present = cells.filter((c) => c === 'PRESENT').length;
         const absent = cells.filter((c) => c === 'ABSENT').length;
+        const custom = cells.filter((c) => c === 'CUSTOM').length;
         return {
           participant: p,
           cells,
@@ -368,7 +376,8 @@ export class AttendanceService {
             expected,
             present,
             absent,
-            unmarked: expected - present - absent,
+            custom,
+            unmarked: expected - present - absent - custom,
             percent: expected ? Math.round((present / expected) * 100) : null,
           },
         };
@@ -394,7 +403,7 @@ export class AttendanceService {
       ...d.rows.map((r) => [
         r.participant.name,
         r.participant.email,
-        label(r.status),
+        r.status === 'CUSTOM' ? (r.remarks ?? 'Custom') : label(r.status),
         r.evidence.joined ? 'Yes' : 'No',
         r.evidence.firstJoinedAt ? dateTimeInZone(new Date(r.evidence.firstJoinedAt), APP_TZ) : '',
         String(r.evidence.minutes),
@@ -420,7 +429,7 @@ export class AttendanceService {
       ...d.students.map((st) => [
         st.participant.name,
         st.participant.email,
-        ...st.cells.map((c) => (c === null ? 'n/a' : c === 'PRESENT' ? 'P' : c === 'ABSENT' ? 'A' : '')),
+        ...st.cells.map((c) => (c === null ? 'n/a' : c === 'PRESENT' ? 'P' : c === 'ABSENT' ? 'A' : c === 'CUSTOM' ? 'C' : '')),
         String(st.totals.present),
         String(st.totals.absent),
         String(st.totals.unmarked),
@@ -435,7 +444,7 @@ export class AttendanceService {
 }
 
 function label(s: AttendanceStatus) {
-  return s === 'PRESENT' ? 'Present' : s === 'ABSENT' ? 'Absent' : 'Not marked';
+  return s === 'PRESENT' ? 'Present' : s === 'ABSENT' ? 'Absent' : s === 'CUSTOM' ? 'Custom' : 'Not marked';
 }
 
 function checkDay(v: string, name: string): string {

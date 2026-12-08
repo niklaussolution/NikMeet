@@ -7,7 +7,7 @@ import { AppShell } from '@/components/AppShell';
 import { inputClass } from '@/components/ui';
 import { api } from '@/lib/api';
 
-type Cell = 'PRESENT' | 'ABSENT' | 'UNMARKED' | null;
+type Cell = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED' | null;
 
 interface Register {
   series: { id: string; title: string; timezone: string };
@@ -175,6 +175,12 @@ function Mark({ cell, joined }: { cell: Cell; joined: boolean }) {
     return (
       <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-emerald-100 text-xs font-bold text-emerald-800" title="Present">
         P
+      </span>
+    );
+  if (cell === 'CUSTOM')
+    return (
+      <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-violet-100 text-xs font-bold text-violet-700" title="Custom">
+        C
       </span>
     );
   if (cell === 'ABSENT')
