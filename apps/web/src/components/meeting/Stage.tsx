@@ -202,8 +202,9 @@ export function Tile() {
   const pins = usePins();
   const id = participant?.identity;
   return (
-    <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+    <div className="nm-tile" style={{ position: 'relative', height: '100%', width: '100%', containerType: 'size' }}>
       <ParticipantTile style={{ height: '100%' }} />
+      {participant && <Avatar name={participant.name || participant.identity} seed={participant.identity} />}
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {attributes?.hand && (
           <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm" title="Hand raised">
@@ -216,6 +217,43 @@ export function Tile() {
         {id && pins.spotlight === id && <span className="rounded-md bg-brand-600 px-1.5 py-0.5 text-xs text-white">📌 Pinned</span>}
       </div>
       {id && <PinMenu identity={id} name={participant?.name || 'this person'} />}
+    </div>
+  );
+}
+
+const AVATAR_COLOURS = [
+  'from-sky-400 to-indigo-600',
+  'from-fuchsia-400 to-purple-600',
+  'from-emerald-400 to-teal-600',
+  'from-amber-400 to-orange-600',
+  'from-rose-400 to-pink-600',
+  'from-cyan-400 to-blue-600',
+  'from-lime-400 to-green-600',
+  'from-violet-400 to-indigo-700',
+];
+
+function initials(name: string) {
+  const parts = name.trim().split(/s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] ?? '') + (parts.length > 1 ? (parts[parts.length - 1][0] ?? '') : '')).toUpperCase();
+}
+
+/**
+ * Shown when the camera is off (CSS shows it only then): a coloured circle
+ * with the person's initials, with rings rippling out while they talk.
+ */
+function Avatar({ name, seed }: { name: string; seed: string }) {
+  let h = 0;
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const colour = AVATAR_COLOURS[h % AVATAR_COLOURS.length];
+  return (
+    <div className="nm-avatar-wrap pointer-events-none absolute inset-0 flex items-center justify-center pb-[6cqh]" aria-hidden>
+      <div
+        className={`nm-avatar relative flex items-center justify-center rounded-full bg-gradient-to-br ${colour} font-semibold text-white shadow-2xl ring-4 ring-white/10`}
+        style={{ width: 'min(38cqmin, 128px)', height: 'min(38cqmin, 128px)', fontSize: 'min(14cqmin, 46px)' }}
+      >
+        {initials(name)}
+      </div>
     </div>
   );
 }
@@ -239,7 +277,10 @@ function PinMenu({ identity, name }: { identity: string; name: string }) {
       {open && (
         <>
           <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl" role="menu">
+          <div
+            className="nm-menu-down absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-2xl bg-white py-1 text-sm text-ink shadow-2xl"
+            role="menu"
+          >
             <button
               role="menuitem"
               className={item}

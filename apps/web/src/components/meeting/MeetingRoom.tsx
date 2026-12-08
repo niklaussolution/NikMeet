@@ -489,7 +489,9 @@ function RoomLayout({
           style={immersive ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}
           onPointerDown={immersive ? showControls : undefined}
         >
-          <Header title={title} shareCode={shareCode} notify={notify} overlay={immersive} />
+          <div className={immersive ? undefined : 'nm-topbar'}>
+            <Header title={title} shareCode={shareCode} notify={notify} overlay={immersive} />
+          </div>
         </div>
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -510,69 +512,71 @@ function RoomLayout({
               />
             </div>
             <div
-              className={`flex items-center justify-center gap-1.5 px-2 sm:gap-2.5 sm:px-3 ${immersive ? `${floating('bottom')} pt-10` : 'pt-1'}`}
+              className={`flex justify-center px-2 ${immersive ? `${floating('bottom')} pt-10` : 'pt-1'}`}
               style={{
                 paddingBottom: 'max(0.6rem, env(safe-area-inset-bottom))',
               }}
               onPointerDown={immersive ? showControls : undefined}
             >
-              <TrackToggle
-                source={Track.Source.Microphone}
-                showIcon
-                className="nm-ctl"
-                aria-label="Microphone"
-                onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
-              >
-                <span className="nm-ctl-label">Mic</span>
-              </TrackToggle>
-              <TrackToggle
-                source={Track.Source.Camera}
-                showIcon
-                className="nm-ctl"
-                aria-label="Camera"
-                onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}
-              >
-                <span className="nm-ctl-label">Camera</span>
-              </TrackToggle>
-              {canScreenShare && (
+              <div className="nm-dock nm-dock-inner flex items-center gap-1 rounded-full p-1.5 sm:gap-2 sm:p-2">
                 <TrackToggle
-                  source={Track.Source.ScreenShare}
+                  source={Track.Source.Microphone}
                   showIcon
                   className="nm-ctl"
-                  aria-label="Share screen"
-                  captureOptions={{
-                    audio: true,
-                    selfBrowserSurface: 'exclude',
-                  }}
-                  onDeviceError={(e) =>
-                    notify(e.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : `Could not share the screen (${e.message}).`)
-                  }
+                  aria-label="Microphone"
+                  onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
                 >
-                  <span className="nm-ctl-label">Share</span>
+                  <span className="nm-ctl-label">Mic</span>
                 </TrackToggle>
-              )}
-              <HandButton notify={notify} />
-              <div className="hidden sm:block">
-                <ReactionPicker />
-              </div>
-              <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
-                <ChatIcon />
-              </BarButton>
-              <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
-                <PeopleIcon />
-              </BarButton>
-              {marksAttendance && (
+                <TrackToggle
+                  source={Track.Source.Camera}
+                  showIcon
+                  className="nm-ctl"
+                  aria-label="Camera"
+                  onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}
+                >
+                  <span className="nm-ctl-label">Camera</span>
+                </TrackToggle>
+                {canScreenShare && (
+                  <TrackToggle
+                    source={Track.Source.ScreenShare}
+                    showIcon
+                    className="nm-ctl"
+                    aria-label="Share screen"
+                    captureOptions={{
+                      audio: true,
+                      selfBrowserSurface: 'exclude',
+                    }}
+                    onDeviceError={(e) =>
+                      notify(e.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked.' : `Could not share the screen (${e.message}).`)
+                    }
+                  >
+                    <span className="nm-ctl-label">Share</span>
+                  </TrackToggle>
+                )}
+                <HandButton notify={notify} />
                 <div className="hidden sm:block">
-                  <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
-                    <ClipboardIcon />
-                  </BarButton>
+                  <ReactionPicker />
                 </div>
-              )}
-              <MoreMenu staff={marksAttendance} onAttendance={() => toggle('attendance')} />
-              <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
-                <LeaveIcon />
-                <span className="nm-ctl-label">Leave</span>
-              </DisconnectButton>
+                <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
+                  <ChatIcon />
+                </BarButton>
+                <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
+                  <PeopleIcon />
+                </BarButton>
+                {marksAttendance && (
+                  <div className="hidden sm:block">
+                    <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
+                      <ClipboardIcon />
+                    </BarButton>
+                  </div>
+                )}
+                <MoreMenu staff={marksAttendance} onAttendance={() => toggle('attendance')} />
+                <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
+                  <LeaveIcon />
+                  <span className="nm-ctl-label">Leave</span>
+                </DisconnectButton>
+              </div>
             </div>
           </div>
           {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
@@ -596,7 +600,10 @@ function RoomLayout({
           aria-live="polite"
         >
           {toasts.map((t) => (
-            <div key={t.id} className="rounded-lg bg-white px-4 py-2 text-center text-sm text-ink shadow-lg">
+            <div
+              key={t.id}
+              className="nm-toast rounded-2xl bg-slate-900/90 px-4 py-2.5 text-center text-sm font-medium text-white shadow-2xl ring-1 ring-white/10 backdrop-blur-md"
+            >
               {t.text}
             </div>
           ))}
@@ -846,7 +853,10 @@ function Header({ title, shareCode, notify, overlay }: { title: string; shareCod
             {menu && (
               <>
                 <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setMenu(false)} />
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-white py-1 text-sm text-ink shadow-xl" role="menu">
+                <div
+                  className="nm-menu-down absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl bg-white py-1 text-sm text-ink shadow-2xl"
+                  role="menu"
+                >
                   {actions.map((a) => (
                     <button
                       key={a.key}
@@ -897,7 +907,10 @@ function BarButton({
       {children}
       <span className="nm-ctl-label">{label}</span>
       {!!badge && badge > 0 && (
-        <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white">
+        <span
+          key={badge}
+          className="nm-badge absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white ring-2 ring-[#0b1220]"
+        >
           {badge}
         </span>
       )}
@@ -929,7 +942,7 @@ function HandButton({ notify }: { notify: (t: string) => void }) {
   }
   return (
     <BarButton label={raised ? 'Lower hand' : 'Raise hand'} active={raised} onClick={toggle} aria-disabled={busy}>
-      <span className="text-lg leading-none">✋</span>
+      <span className={`text-lg leading-none ${raised ? 'nm-wave' : ''}`}>✋</span>
     </BarButton>
   );
 }
@@ -970,7 +983,7 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
       {open && (
         <>
           <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl bg-white text-sm text-ink shadow-2xl" role="menu">
+          <div className="nm-menu-up absolute bottom-full right-0 z-50 mb-3 w-64 overflow-hidden rounded-3xl bg-white text-sm text-ink shadow-2xl" role="menu">
             <div className="flex justify-between border-b border-slate-100 px-3 py-2">
               {REACTIONS.map((e) => (
                 <button

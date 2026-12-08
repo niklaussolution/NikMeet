@@ -110,3 +110,104 @@ body {
 
 /* LiveKit's own focus toggle does nothing here (we pin with the 📌 menu). */
 .lk-focus-toggle-button { display: none !important; }
+
+/* ================= Meeting room motion (phones first) ================= */
+@keyframes nm-slide-up {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-slide-down {
+  from { transform: translateY(-18px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-tile-in {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+@keyframes nm-menu-up {
+  from { transform: translateY(10px) scale(0.95); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-menu-down {
+  from { transform: translateY(-8px) scale(0.95); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-toast-in {
+  from { transform: translateY(16px) scale(0.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes nm-ripple {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+@keyframes nm-wave {
+  0%, 60%, 100% { transform: rotate(0); }
+  10%, 30% { transform: rotate(16deg); }
+  20%, 40% { transform: rotate(-10deg); }
+}
+@keyframes nm-glow {
+  0%, 100% { box-shadow: inset 0 0 0 3px #34d399, 0 0 0 0 rgba(52, 211, 153, 0.45); }
+  50% { box-shadow: inset 0 0 0 3px #34d399, 0 0 18px 2px rgba(52, 211, 153, 0.35); }
+}
+@keyframes nm-badge-pop {
+  0% { transform: scale(0); }
+  70% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+.nm-dock { animation: nm-slide-up 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.nm-topbar { animation: nm-slide-down 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.nm-menu-up { animation: nm-menu-up 0.18s ease-out both; transform-origin: bottom right; }
+.nm-menu-down { animation: nm-menu-down 0.18s ease-out both; transform-origin: top right; }
+.nm-toast { animation: nm-toast-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.nm-wave { display: inline-block; animation: nm-wave 1.6s ease-in-out infinite; transform-origin: 70% 80%; }
+.nm-badge { animation: nm-badge-pop 0.3s ease-out both; }
+@media (max-width: 767px) {
+  .nm-sheet { animation: nm-sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+}
+
+/* The glass control dock. */
+.nm-dock-inner {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Tiles pop in; the speaker glows. */
+.nm-tile { animation: nm-tile-in 0.35s ease-out both; }
+[data-lk-theme] .lk-participant-tile[data-lk-speaking='true']:not([data-lk-source='screen_share']) { animation: nm-glow 1.6s ease-in-out infinite; }
+[data-lk-theme] .lk-participant-tile::after { display: none; }
+
+/* Camera off: a soft background and a big initials avatar instead of LiveKit's grey figure. */
+[data-lk-theme] .lk-participant-placeholder {
+  background: radial-gradient(circle at 50% 38%, #233457 0%, #141e33 70%);
+}
+[data-lk-theme] .lk-participant-placeholder svg { display: none; }
+.nm-avatar-wrap { opacity: 0; transition: opacity 0.25s ease; }
+.nm-tile:has(> .lk-participant-tile[data-lk-video-muted='true'][data-lk-source='camera']) .nm-avatar-wrap { opacity: 1; }
+.nm-avatar::before,
+.nm-avatar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid #34d399;
+  opacity: 0;
+}
+.nm-tile:has(> .lk-participant-tile[data-lk-speaking='true']) .nm-avatar::before { animation: nm-ripple 1.4s ease-out infinite; }
+.nm-tile:has(> .lk-participant-tile[data-lk-speaking='true']) .nm-avatar::after { animation: nm-ripple 1.4s ease-out 0.7s infinite; }
+
+@media (max-width: 639px) {
+  [data-lk-theme] .nm-ctl { width: 42px; min-width: 42px; height: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-dock, .nm-topbar, .nm-menu-up, .nm-menu-down, .nm-toast, .nm-wave, .nm-badge, .nm-sheet,
+  .nm-tile, [data-lk-theme] .lk-participant-tile,
+  .nm-avatar::before, .nm-avatar::after { animation: none !important; }
+}

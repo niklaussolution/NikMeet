@@ -14,8 +14,12 @@ export function PanelShell({ title, onClose, extra, children }: { title: string;
     <aside
       aria-label={title}
       // Phones: covers the call (back with ✕). Wider screens: a column beside the video.
-      className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-white text-sm text-ink md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-slate-200"
+      className="nm-sheet absolute inset-x-0 bottom-0 top-2 z-40 flex flex-col overflow-hidden rounded-t-3xl bg-white text-sm text-ink shadow-[0_-12px_40px_rgba(0,0,0,0.45)] md:static md:z-auto md:w-80 md:shrink-0 md:rounded-none md:border-l md:border-slate-200 md:shadow-none"
     >
+      {/* Phones: a grab handle, like a bottom sheet. */}
+      <div className="flex justify-center pt-2 md:hidden" aria-hidden>
+        <span className="h-1.5 w-10 rounded-full bg-slate-300" />
+      </div>
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="flex items-center gap-3">
@@ -78,7 +82,9 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
       </div>
       <form onSubmit={submit} className="border-t border-slate-200 p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         {!chatEnabled && (
-          <p className="mb-2 text-xs text-slate-500">{canSend ? 'Chat is off for participants. You can still send messages.' : 'The host has turned off chat.'}</p>
+          <p className="mb-2 text-xs text-slate-500">
+            {canSend ? 'Chat is off for participants. You can still send messages.' : 'The host has turned off chat.'}
+          </p>
         )}
         {error && <p className="mb-2 text-xs text-red-600">{error}</p>}
         <div className="flex gap-2">
@@ -98,7 +104,11 @@ export function ChatPanel({ messages, send, onClose }: { messages: ChatMessage[]
             aria-label="Message"
             className="min-h-10 flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-brand-500 disabled:bg-slate-50 md:min-h-9 md:text-sm"
           />
-          <button type="submit" disabled={!canSend || sending || !text.trim()} className="rounded-lg bg-brand-600 px-3 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+          <button
+            type="submit"
+            disabled={!canSend || sending || !text.trim()}
+            className="rounded-lg bg-brand-600 px-3 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          >
             Send
           </button>
         </div>
@@ -131,7 +141,9 @@ export function ParticipantPeoplePanel({ onClose }: { onClose: () => void }) {
             </span>
             {hands[p.identity] && <span title="Hand raised">✋</span>}
             {ROLE_LABEL[(roles[p.identity] as keyof typeof ROLE_LABEL) ?? 'PARTICIPANT'] && (
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-700">{ROLE_LABEL[roles[p.identity] as keyof typeof ROLE_LABEL]}</span>
+              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-700">
+                {ROLE_LABEL[roles[p.identity] as keyof typeof ROLE_LABEL]}
+              </span>
             )}
             <span className={p.isMicrophoneEnabled ? 'text-slate-500' : 'text-red-500'} title={p.isMicrophoneEnabled ? 'Microphone on' : 'Microphone off'}>
               {p.isMicrophoneEnabled ? '🎙' : '🔇'}
@@ -177,9 +189,7 @@ export function StaffPeoplePanel({
   const people = roster?.attendees.filter((a) => a.type !== 'HOST') ?? [];
   const waiting = people.filter((a) => a.admission === 'WAITING');
   const connected = (a: RosterAttendee) => a.connectionState === 'CONNECTED' || a.connectionState === 'RECONNECTING';
-  const inRoom = (roster?.attendees.filter((a) => a.admission === 'ADMITTED' && connected(a)) ?? []).sort(
-    (a, b) => handRank(a) - handRank(b),
-  );
+  const inRoom = (roster?.attendees.filter((a) => a.admission === 'ADMITTED' && connected(a)) ?? []).sort((a, b) => handRank(a) - handRank(b));
   const away = people.filter((a) => a.admission === 'ADMITTED' && !connected(a));
   const cohosts = people.filter((a) => a.role === 'COHOST').length;
   function handRank(a: RosterAttendee) {
@@ -191,12 +201,16 @@ export function StaffPeoplePanel({
     <PanelShell
       title="People"
       onClose={onClose}
-      extra={roster && <span className="text-xs text-slate-500" title="Seats in use in this room">{roster.seats.inRoom}/{roster.seats.roomLimit ?? 25} seats</span>}
+      extra={
+        roster && (
+          <span className="text-xs text-slate-500" title="Seats in use in this room">
+            {roster.seats.inRoom}/{roster.seats.roomLimit ?? 25} seats
+          </span>
+        )
+      }
     >
       <div className="flex-1 overflow-y-auto px-4 py-3">
-        {roster?.locked && (
-          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Meeting is locked: new people cannot ask to join.</p>
-        )}
+        {roster?.locked && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Meeting is locked: new people cannot ask to join.</p>}
         <Section title={`Waiting to join · ${waiting.length}`}>
           {waiting.length === 0 ? (
             <Empty>No one is waiting.</Empty>
@@ -205,7 +219,13 @@ export function StaffPeoplePanel({
               {waiting.length > 1 && (
                 <button
                   className="mb-2 w-full rounded-lg bg-brand-600 py-1.5 font-medium text-white hover:bg-brand-700"
-                  onClick={() => run(waiting.map((a) => a.id), '/admit', { attendeeIds: waiting.map((a) => a.id) })}
+                  onClick={() =>
+                    run(
+                      waiting.map((a) => a.id),
+                      '/admit',
+                      { attendeeIds: waiting.map((a) => a.id) },
+                    )
+                  }
                 >
                   Admit all ({waiting.length})
                 </button>
@@ -230,7 +250,10 @@ export function StaffPeoplePanel({
           title={`In the meeting · ${inRoom.length}`}
           action={
             isHost && inRoom.length > 1 ? (
-              <button className="text-xs font-medium text-brand-600 hover:underline" onClick={() => run(['all'], '/live/mute-all', undefined, 'Muted everyone’s microphone.')}>
+              <button
+                className="text-xs font-medium text-brand-600 hover:underline"
+                onClick={() => run(['all'], '/live/mute-all', undefined, 'Muted everyone’s microphone.')}
+              >
                 Mute all
               </button>
             ) : undefined
@@ -253,14 +276,23 @@ export function StaffPeoplePanel({
                       )}
                       {isHost && (
                         <>
-                          <SmallButton disabled={busy.has(a.id)} onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'microphone' }, `Muted ${a.displayName}.`)}>
+                          <SmallButton
+                            disabled={busy.has(a.id)}
+                            onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'microphone' }, `Muted ${a.displayName}.`)}
+                          >
                             Mute
                           </SmallButton>
-                          <SmallButton disabled={busy.has(a.id)} onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'camera' }, `Turned off ${a.displayName}’s camera.`)}>
+                          <SmallButton
+                            disabled={busy.has(a.id)}
+                            onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'camera' }, `Turned off ${a.displayName}’s camera.`)}
+                          >
                             Stop video
                           </SmallButton>
                           {a.role === 'COHOST' ? (
-                            <SmallButton disabled={busy.has(a.id)} onClick={() => run([a.id], `/live/attendees/${a.id}/role`, { role: 'PARTICIPANT' }, `${a.displayName} is no longer a co-host.`)}>
+                            <SmallButton
+                              disabled={busy.has(a.id)}
+                              onClick={() => run([a.id], `/live/attendees/${a.id}/role`, { role: 'PARTICIPANT' }, `${a.displayName} is no longer a co-host.`)}
+                            >
                               Remove co-host
                             </SmallButton>
                           ) : (
@@ -276,7 +308,8 @@ export function StaffPeoplePanel({
                             danger
                             disabled={busy.has(a.id)}
                             onClick={() => {
-                              if (confirm(`Remove ${a.displayName} from this meeting? They will not be able to rejoin it.`)) run([a.id], `/live/attendees/${a.id}/remove`, undefined, `Removed ${a.displayName}.`);
+                              if (confirm(`Remove ${a.displayName} from this meeting? They will not be able to rejoin it.`))
+                                run([a.id], `/live/attendees/${a.id}/remove`, undefined, `Removed ${a.displayName}.`);
                             }}
                           >
                             Remove
@@ -340,8 +373,7 @@ function SmallButton({ primary, danger, className = '', ...props }: React.Button
 }
 
 function Person({ a, note, hand, children }: { a: RosterAttendee; note?: string; hand?: boolean; children?: React.ReactNode }) {
-  const badge =
-    a.type === 'HOST' ? 'bg-brand-100 text-brand-700' : a.type === 'UNLISTED' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800';
+  const badge = a.type === 'HOST' ? 'bg-brand-100 text-brand-700' : a.type === 'UNLISTED' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800';
   return (
     <div className="border-b border-slate-100 py-2 last:border-0">
       <div className="flex items-center gap-2">
