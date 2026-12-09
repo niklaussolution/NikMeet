@@ -51,8 +51,6 @@ function ParticipantsDirectory() {
   const classes = useClassOptions();
   const [classFilter, setClassFilter] = useState(''); // '' all, 'none', or a class id
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [bulkClass, setBulkClass] = useState('');
-  const [bulkBusy, setBulkBusy] = useState(false);
   /** People about to be deleted, with what that would remove. */
   const [deleting, setDeleting] = useState<{ ids: string[]; label: string; impact: DeleteImpact } | null>(null);
   const cols = 7;
@@ -102,32 +100,6 @@ function ParticipantsDirectory() {
       setDeleting({ ids, label, impact });
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Could not check what would be deleted.');
-    }
-  }
-
-  /** Puts the ticked people in the chosen class, or (empty choice) out of every class. */
-  async function assignTicked(remove: boolean) {
-    const target = classes.open.find((c) => c.id === bulkClass);
-    const n = ticked.size;
-    if (!remove && !target) return;
-    const what = remove
-      ? `Take ${n} ${n === 1 ? 'person' : 'people'} out of their classes?`
-      : `Put ${n} ${n === 1 ? 'person' : 'people'} in "${classLabel(target!)}"?`;
-    if (!confirm(`${what} Their upcoming sessions are updated; past attendance is kept.`)) return;
-    setBulkBusy(true);
-    try {
-      const r = await api<{ assigned: number }>('/participants/assign', {
-        method: 'POST',
-        body: JSON.stringify({ participantIds: [...ticked], seriesId: remove ? null : bulkClass }),
-      });
-      setToast(remove ? `${r.assigned} taken out of their classes` : `${r.assigned} put in ${target!.title}`);
-      setTicked(new Set());
-      setBulkClass('');
-      load();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not assign the class.');
-    } finally {
-      setBulkBusy(false);
     }
   }
 
@@ -213,29 +185,9 @@ function ParticipantsDirectory() {
             Clear
           </button>
           <span className="flex-1" />
-          <select
-            className={`${inputClass} w-auto min-w-48 bg-white`}
-            value={bulkClass}
-            onChange={(e) => setBulkClass(e.target.value)}
-            aria-label="Class to put the selected people in"
-          >
-            <option value="">Choose class…</option>
-            {classes.open.map((c) => (
-              <option key={c.id} value={c.id}>
-                {classLabel(c)}
-              </option>
-            ))}
-          </select>
-          <Button onClick={() => assignTicked(false)} disabled={bulkBusy || !bulkClass}>
-            {bulkBusy ? 'Saving…' : 'Assign to class'}
-          </Button>
-          <Button variant="secondary" onClick={() => assignTicked(true)} disabled={bulkBusy}>
-            Remove from class
-          </Button>
           <Button
             variant="secondary"
             className="text-red-600"
-            disabled={bulkBusy}
             onClick={() => startDelete([...ticked], `${ticked.size} ${ticked.size === 1 ? 'participant' : 'participants'}`)}
           >
             Delete selected

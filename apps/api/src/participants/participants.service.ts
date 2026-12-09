@@ -232,18 +232,6 @@ export class ParticipantsService {
     return { ...result, rowErrors: {} };
   }
 
-  /** Bulk: put the selected people in a class (or out of every class). */
-  async assign(participantIds: string[], seriesId: string | null, actor: SessionUser) {
-    await this.checkClass(seriesId, actor);
-    const ids = (await this.prisma.participant.findMany({ where: { id: { in: participantIds }, scope: scopeOf(actor) }, select: { id: true } })).map(
-      (p) => p.id,
-    );
-    if (!ids.length) throw new BadRequestException('None of the selected participants were found. Refresh and try again.');
-    const assigned = await this.prisma.$transaction((tx) => this.inClass(tx, ids, seriesId, actor), { timeout: 60_000 });
-    await this.audit(actor, 'participant.assign-class', null, { seriesId, count: assigned });
-    return { assigned };
-  }
-
   private clean(dto: { name?: string; email?: string; mobile?: string }) {
     const name = normalizeName(dto.name);
     const email = normalizeEmail(dto.email);

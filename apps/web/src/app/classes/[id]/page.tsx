@@ -30,7 +30,6 @@ function ClassView() {
   const [s, setS] = useState<SeriesDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<SeriesDetail>(`/series/${id}`)
@@ -154,20 +153,6 @@ function ClassView() {
           <h2 className="font-semibold">Permanent class link</h2>
           <p className="mt-0.5 mb-3 text-sm text-slate-500">Students use this same link every day. It opens the session that is live or coming up next.</p>
           <CopyLink code={s.joinCode} />
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-            <a href={`/m/${s.joinCode}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
-              Open join page ↗
-            </a>
-            <button
-              disabled={busy}
-              onClick={() =>
-                action('regenerate-link', 'Create a new class link? The current link will stop working immediately and you will need to share the new one.')
-              }
-              className="text-slate-500 hover:text-red-600"
-            >
-              Reset link
-            </button>
-          </div>
         </section>
       )}
 
@@ -201,15 +186,7 @@ function ClassView() {
 
       <section className="mt-6">
         <h2 className="mb-3 font-semibold">Students · {s.invitees.length}</h2>
-        {notice && <p className="mb-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
-        <ClassStudents
-          seriesId={s.id}
-          people={s.invitees}
-          onMoved={(msg) => {
-            setNotice(msg);
-            load();
-          }}
-        />
+        <ClassStudents people={s.invitees} />
       </section>
 
       <section className="mt-8">

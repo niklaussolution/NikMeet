@@ -184,20 +184,6 @@ function MeetingView() {
               : 'Share this link with participants. They enter their email and wait for you to admit them.'}
           </p>
           <CopyLink code={shareCode} />
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-            <a href={`/m/${shareCode}`} target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline">
-              Open join page ↗
-            </a>
-            {!m.series && editable && (
-              <button
-                disabled={busy}
-                onClick={() => action('regenerate-link', 'Create a new link? The current link will stop working immediately.')}
-                className="text-slate-500 hover:text-red-600"
-              >
-                Reset link
-              </button>
-            )}
-          </div>
         </section>
       )}
 

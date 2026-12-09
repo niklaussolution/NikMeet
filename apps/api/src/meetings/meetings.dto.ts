@@ -202,19 +202,6 @@ export class UpdateSeriesDto extends MeetingSettingsDto {
   participantIds?: string[];
 }
 
-/** Move students from one class to another of the same trainer. */
-export class MoveStudentsDto {
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(MAX_INVITEES)
-  @ArrayUnique()
-  @IsUUID('all', { each: true })
-  participantIds: string[];
-
-  @IsUUID()
-  toSeriesId: string;
-}
-
 export class ListMeetingsQuery {
   @IsOptional()
   @IsIn(['upcoming', 'past'])

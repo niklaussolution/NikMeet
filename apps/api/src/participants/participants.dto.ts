@@ -138,19 +138,6 @@ export class ImportCommitDto {
   seriesId?: string;
 }
 
-/** Put many participants in a class at once; seriesId null (or left out) takes them out of every class. */
-export class AssignClassDto {
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(1000)
-  @IsUUID('all', { each: true })
-  participantIds: string[];
-
-  @IsOptional()
-  @IsUUID()
-  seriesId?: string | null;
-}
-
 export class DeleteParticipantsDto {
   @IsArray()
   @ArrayMinSize(1)

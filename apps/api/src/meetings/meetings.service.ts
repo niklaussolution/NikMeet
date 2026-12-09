@@ -6,7 +6,7 @@ import { SessionUser, scopeOf } from '../auth/auth.service';
 import { generateJoinCode } from './join-code';
 import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
 import { placeInClass } from './batch';
-import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, MoveStudentsDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MAX_COHOSTS } from './cohosts';
 import { isValidEmail, normalizeEmail, normalizeName } from '../participants/normalize';
 
@@ -699,31 +699,6 @@ export class MeetingsService {
       attendanceRecords: attendance,
     });
     return { deleted: true, sessions, attendanceRecords: attendance };
-  }
-
-  /**
-   * Moves students to another of the trainer's classes. They leave this class's
-   * list and its upcoming sessions, and join the other class's list and its
-   * upcoming sessions. Past sessions and their attendance stay as they were.
-   */
-  async moveStudents(id: string, dto: MoveStudentsDto, actor: SessionUser) {
-    if (id === dto.toSeriesId) throw new BadRequestException('Choose a different class.');
-    await this.assertSeries(id, actor);
-    await this.assertSeries(dto.toSeriesId, actor);
-    const target = await this.prisma.meetingSeries.findUnique({ where: { id: dto.toSeriesId }, select: { title: true, isActive: true } });
-    if (!target?.isActive) throw new BadRequestException('That class has been stopped. Choose an active class.');
-
-    const rows = await this.prisma.seriesInvitee.findMany({
-      where: { seriesId: id, participantId: { in: dto.participantIds } },
-      select: { participantId: true },
-    });
-    const ids = rows.map((r) => r.participantId);
-    if (!ids.length) throw new BadRequestException('None of the selected students are in this class. Refresh and try again.');
-
-    // A student is in one class of the trainer at a time.
-    await this.prisma.$transaction((tx) => placeInClass(tx, actor.id, ids, dto.toSeriesId));
-    await this.audit(actor, 'series.students.move', 'series', id, { to: dto.toSeriesId, participantIds: ids });
-    return { moved: ids.length, to: { id: dto.toSeriesId, title: target.title } };
   }
 
   async regenerateSeriesLink(id: string, actor: SessionUser) {
