@@ -31,7 +31,7 @@ const PAGE_SIZE = 25;
 
 export default function ParticipantsPage() {
   return (
-    <AppShell allow={['ADMIN', 'TRAINER']}>
+    <AppShell allow={['TRAINER']}>
       <ParticipantsDirectory />
     </AppShell>
   );

@@ -7,7 +7,6 @@ import {
   DAY_SHORT,
   MeetingDetail,
   MeetingKind,
-  PersonRef,
   SeriesDetail,
   addMinutesHm,
   minutesBetween,
@@ -19,7 +18,6 @@ import {
   upcomingMonths,
 } from '@/lib/meetings';
 import { Button, Field, inputClass } from '@/components/ui';
-import { ParticipantPicker } from '@/components/ParticipantPicker';
 import { useSessionUser } from '@/components/AppShell';
 
 /** 'new': admin's one-off meeting. 'newClass': a trainer's recurring class. */
@@ -51,9 +49,6 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   // Trainers: classes are always CLASS, their one-off meetings always GENERAL (link only, no attendance).
   const isTrainer = useSessionUser()?.role === 'TRAINER';
   const [kind, setKind] = useState<MeetingKind>(meeting?.kind ?? series?.kind ?? (mode.type === 'new' && isTrainer ? 'GENERAL' : 'CLASS'));
-  // Trainers never pick people here: students join a class from the Participants page
-  // (their "batch"), and general meetings have no list.
-  const showPeople = !isTrainer;
   const [start, setStart] = useState(meeting ? toLocalInput(meeting.scheduledStart) : toLocalInput(nextHalfHour()));
   const [duration, setDuration] = useState(initialDuration);
   // A class the admin only named has no schedule yet: the trainer fills it in like a new class.
@@ -66,7 +61,6 @@ export function MeetingForm({ mode }: { mode: Mode }) {
   const openEnded = !!series && !series.endDate && !isDraft;
   const [startDate, setStartDate] = useState(series && !isDraft ? series.startDate : todayYmd());
   const [endDate, setEndDate] = useState(series && !isDraft ? (series.endDate ?? '') : monthRange(monthOf(todayYmd())).last);
-  const [people, setPeople] = useState<PersonRef[]>(meeting?.invitees ?? series?.invitees ?? []);
   const [waitingRoom, setWaitingRoom] = useState(meeting?.waitingRoomEnabled ?? series?.waitingRoomEnabled ?? true);
   const [chat, setChat] = useState(meeting?.chatEnabled ?? series?.chatEnabled ?? true);
   const [screenShare, setScreenShare] = useState(meeting?.screenShareEnabled ?? series?.screenShareEnabled ?? true);
@@ -104,7 +98,8 @@ export function MeetingForm({ mode }: { mode: Mode }) {
       description,
       durationMinutes: when === 'recurring' ? classMinutes : duration,
       // Hidden picker: new items start with nobody listed; edits leave the list as it is.
-      participantIds: showPeople ? people.map((p) => p.id) : isNew ? [] : undefined,
+      // People are never picked here: admins add them on the meeting's page, trainers per class on Participants.
+      participantIds: isNew ? [] : undefined,
       waitingRoomEnabled: waitingRoom,
       chatEnabled: chat,
       screenShareEnabled: screenShare,
@@ -306,20 +301,13 @@ export function MeetingForm({ mode }: { mode: Mode }) {
         </div>
       </section>
 
-      {showPeople && (
-        <section>
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{when === 'recurring' ? 'Students' : 'Expected participants'}</h2>
-          <p className="mb-3 text-sm text-slate-500">
-            People on this list get attendance. Anyone else who opens the link can ask to join as an unlisted guest, without attendance.
-          </p>
-          <ParticipantPicker value={people} onChange={setPeople} />
-        </section>
-      )}
-      {!showPeople && isNew && (
+      {isNew && (
         <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
           {when === 'recurring'
             ? 'After you create the class, add students on the Participants page: choose this class as their batch when you add, edit or import them.'
-            : 'After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance for general meetings.'}
+            : isTrainer
+              ? 'After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance for general meetings.'
+              : 'After you create the meeting, open it and use “Add people” to add who should attend (name and email). They get attendance; anyone else with the link joins as a guest.'}
         </p>
       )}
 

@@ -7,8 +7,9 @@ import { ROLE_LABEL, TYPE_LABEL } from '@/lib/live';
 import type { ChatMessage } from './roomHooks';
 import { useAttributeMap, useMyRole, useRoomApi, useRoomState } from './roomHooks';
 import { FaHand } from 'react-icons/fa6';
-import { FiMic, FiMicOff, FiSend, FiX } from 'react-icons/fi';
-import { MdPanToolAlt } from 'react-icons/md';
+import { FiMic, FiMicOff, FiSend, FiUserX, FiVideoOff, FiX } from 'react-icons/fi';
+import { MdOutlineAdminPanelSettings, MdPanToolAlt } from 'react-icons/md';
+import { ActionMenu } from '@/components/ActionMenu';
 import { useRaisedHands } from './HandsQueue';
 
 const MAX_COHOSTS = 2;
@@ -322,59 +323,73 @@ export function StaffPeoplePanel({
               const hand = hands[a.livekitIdentity];
               const self = a.type === 'HOST';
               return (
-                <Person key={a.id} a={a} hand={!!hand}>
-                  {!self && (hand || isHost) && (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {hand && (
-                        <SmallButton disabled={busy.has(a.id)} onClick={() => run([a.id], `/live/attendees/${a.id}/lower-hand`)}>
-                          Lower hand
-                        </SmallButton>
-                      )}
-                      {isHost && (
-                        <>
-                          <SmallButton
-                            disabled={busy.has(a.id)}
-                            onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'microphone' }, `Muted ${a.displayName}.`)}
-                          >
-                            Mute
-                          </SmallButton>
-                          <SmallButton
-                            disabled={busy.has(a.id)}
-                            onClick={() => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'camera' }, `Turned off ${a.displayName}’s camera.`)}
-                          >
-                            Stop video
-                          </SmallButton>
-                          {a.role === 'COHOST' ? (
-                            <SmallButton
-                              disabled={busy.has(a.id)}
-                              onClick={() => run([a.id], `/live/attendees/${a.id}/role`, { role: 'PARTICIPANT' }, `${a.displayName} is no longer a co-host.`)}
-                            >
-                              Remove co-host
-                            </SmallButton>
-                          ) : (
-                            <SmallButton
-                              disabled={busy.has(a.id) || cohosts >= MAX_COHOSTS}
-                              title={cohosts >= MAX_COHOSTS ? `At most ${MAX_COHOSTS} co-hosts` : undefined}
-                              onClick={() => run([a.id], `/live/attendees/${a.id}/role`, { role: 'COHOST' }, `${a.displayName} is now a co-host.`)}
-                            >
-                              Make co-host
-                            </SmallButton>
-                          )}
-                          <SmallButton
-                            danger
-                            disabled={busy.has(a.id)}
-                            onClick={() => {
-                              if (confirm(`Remove ${a.displayName} from this meeting? They will not be able to rejoin it.`))
-                                run([a.id], `/live/attendees/${a.id}/remove`, undefined, `Removed ${a.displayName}.`);
-                            }}
-                          >
-                            Remove
-                          </SmallButton>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </Person>
+                <Person
+                  key={a.id}
+                  a={a}
+                  hand={!!hand}
+                  menu={
+                    !self && (
+                      <ActionMenu
+                        label={`Options for ${a.displayName}`}
+                        disabled={busy.has(a.id)}
+                        actions={[
+                          ...(hand
+                            ? [
+                                {
+                                  key: 'hand',
+                                  label: 'Lower hand',
+                                  icon: <MdPanToolAlt className="rotate-180" />,
+                                  onClick: () => run([a.id], `/live/attendees/${a.id}/lower-hand`),
+                                },
+                              ]
+                            : []),
+                          ...(isHost
+                            ? [
+                                {
+                                  key: 'mute',
+                                  label: 'Mute microphone',
+                                  icon: <FiMicOff />,
+                                  onClick: () => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'microphone' }, `Muted ${a.displayName}.`),
+                                },
+                                {
+                                  key: 'video',
+                                  label: 'Stop video',
+                                  icon: <FiVideoOff />,
+                                  onClick: () => run([a.id], `/live/attendees/${a.id}/mute`, { kind: 'camera' }, `Turned off ${a.displayName}’s camera.`),
+                                },
+                                a.role === 'COHOST'
+                                  ? {
+                                      key: 'role',
+                                      label: 'Remove co-host',
+                                      icon: <MdOutlineAdminPanelSettings />,
+                                      onClick: () =>
+                                        run([a.id], `/live/attendees/${a.id}/role`, { role: 'PARTICIPANT' }, `${a.displayName} is no longer a co-host.`),
+                                    }
+                                  : {
+                                      key: 'role',
+                                      label: 'Make co-host',
+                                      icon: <MdOutlineAdminPanelSettings />,
+                                      disabled: cohosts >= MAX_COHOSTS,
+                                      note: cohosts >= MAX_COHOSTS ? `At most ${MAX_COHOSTS} co-hosts` : undefined,
+                                      onClick: () => run([a.id], `/live/attendees/${a.id}/role`, { role: 'COHOST' }, `${a.displayName} is now a co-host.`),
+                                    },
+                                {
+                                  key: 'remove',
+                                  label: 'Remove from meeting',
+                                  icon: <FiUserX />,
+                                  danger: true,
+                                  onClick: () => {
+                                    if (confirm(`Remove ${a.displayName} from this meeting? They will not be able to rejoin it.`))
+                                      run([a.id], `/live/attendees/${a.id}/remove`, undefined, `Removed ${a.displayName}.`);
+                                  },
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    )
+                  }
+                />
               );
             })
           )}
@@ -428,7 +443,7 @@ function SmallButton({ primary, danger, className = '', ...props }: React.Button
   return <button {...props} className={`rounded-md px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${cls} ${className}`} />;
 }
 
-function Person({ a, note, hand, children }: { a: RosterAttendee; note?: string; hand?: boolean; children?: React.ReactNode }) {
+function Person({ a, note, hand, menu, children }: { a: RosterAttendee; note?: string; hand?: boolean; menu?: React.ReactNode; children?: React.ReactNode }) {
   const badge = a.type === 'HOST' ? 'bg-brand-100 text-brand-700' : a.type === 'UNLISTED' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800';
   return (
     <div className="border-b border-slate-100 py-2 last:border-0">
@@ -437,6 +452,7 @@ function Person({ a, note, hand, children }: { a: RosterAttendee; note?: string;
         {hand && <FaHand className="shrink-0 text-amber-500" title="Hand raised" />}
         {a.role === 'COHOST' && <span className="shrink-0 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-700">Co-host</span>}
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge}`}>{TYPE_LABEL[a.type]}</span>
+        {menu}
       </div>
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <span className="min-w-0 flex-1 truncate">{a.email}</span>

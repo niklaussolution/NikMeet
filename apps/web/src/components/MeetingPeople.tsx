@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { FiPlus, FiTrash2, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
+import { ActionMenu } from '@/components/ActionMenu';
 import { MdOutlineAdminPanelSettings } from 'react-icons/md';
 import { api } from '@/lib/api';
 import type { PersonRef } from '@/lib/meetings';
@@ -47,7 +48,7 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
       </div>
       {canEdit && (
         <p className="-mt-1 mb-3 text-sm text-slate-500">
-          People you add here get attendance (Present, Absent or your own word). A co-host can admit people and mark attendance; at most {MAX_COHOSTS}.
+          People you add here belong to this meeting only and get attendance (Present, Absent or your own word). Use ⋮ to make someone co-host (at most {MAX_COHOSTS}) or remove them.
         </p>
       )}
       {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -76,32 +77,38 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
                   </td>
                   <td className="px-4 py-2 text-slate-600">{p.email}</td>
                   <td className="px-4 py-2">
-                    {canEdit ? (
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={!!p.isCohost}
-                          disabled={busy === p.id || (!p.isCohost && cohosts >= MAX_COHOSTS)}
-                          onChange={(e) => run(p.id, '', { method: 'PATCH', body: JSON.stringify({ cohost: e.target.checked }) })}
-                          className="h-4 w-4 accent-brand-600"
-                        />
-                        <CohostBadge on={!!p.isCohost} />
-                      </label>
-                    ) : (
-                      <CohostBadge on={!!p.isCohost} />
-                    )}
+                    <CohostBadge on={!!p.isCohost} />
                   </td>
                   {canEdit && (
-                    <td className="px-2 py-2 text-right">
-                      <button
-                        onClick={() => confirm(`Take ${p.name} off this meeting's list?`) && run(p.id, '', { method: 'DELETE' })}
+                    <td className="px-2 py-1.5 text-right">
+                      <ActionMenu
+                        label={`Options for ${p.name}`}
                         disabled={busy === p.id}
-                        aria-label={`Remove ${p.name}`}
-                        title="Remove from this meeting"
-                        className="rounded-md p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
-                      >
-                        <FiTrash2 aria-hidden />
-                      </button>
+                        actions={[
+                          p.isCohost
+                            ? {
+                                key: 'cohost',
+                                label: 'Remove co-host',
+                                icon: <MdOutlineAdminPanelSettings />,
+                                onClick: () => run(p.id, '', { method: 'PATCH', body: JSON.stringify({ cohost: false }) }),
+                              }
+                            : {
+                                key: 'cohost',
+                                label: 'Make co-host',
+                                icon: <MdOutlineAdminPanelSettings />,
+                                disabled: cohosts >= MAX_COHOSTS,
+                                note: cohosts >= MAX_COHOSTS ? `At most ${MAX_COHOSTS} co-hosts` : 'Joins as co-host once you let them in',
+                                onClick: () => run(p.id, '', { method: 'PATCH', body: JSON.stringify({ cohost: true }) }),
+                              },
+                          {
+                            key: 'remove',
+                            label: 'Remove from this meeting',
+                            icon: <FiTrash2 />,
+                            danger: true,
+                            onClick: () => confirm(`Take ${p.name} off this meeting's list?`) && run(p.id, '', { method: 'DELETE' }),
+                          },
+                        ]}
+                      />
                     </td>
                   )}
                 </tr>

@@ -18,6 +18,9 @@ const PAST_GRACE_MS = 5 * 60 * 1000;
 
 type Tx = Prisma.TransactionClient;
 
+/** The private "list" of people an admin added to one meeting. */
+const meetingScope = (meetingId: string) => `meeting:${meetingId}`;
+
 const meetingListSelect = {
   id: true,
   title: true,
@@ -107,10 +110,9 @@ export class MeetingsService {
 
   async createMeeting(dto: CreateMeetingDto, actor: SessionUser) {
     // A trainer's one-off meeting is a general meeting: link only, no list, no attendance.
-    if (actor.role === 'TRAINER') {
-      dto.kind = 'GENERAL';
-      dto.participantIds = [];
-    }
+    if (actor.role === 'TRAINER') dto.kind = 'GENERAL';
+    // Nobody is picked from a list here: the admin adds people on the meeting's page afterwards.
+    dto.participantIds = [];
     const now = Date.now();
     const start = dto.scheduledStart ? new Date(dto.scheduledStart) : new Date(now);
     if (dto.scheduledStart && start.getTime() < now - PAST_GRACE_MS) {
@@ -222,7 +224,8 @@ export class MeetingsService {
     });
     if (Object.keys(rowErrors).length) return { added: 0, rowErrors };
 
-    const scope = scopeOf(actor);
+    // These people belong to this meeting only: they are on no participant list.
+    const scope = meetingScope(id);
     const existing = await this.prisma.participant.findMany({
       where: { scope, email: { in: rows.map((r) => r.email) } },
       select: { id: true, email: true },
@@ -299,6 +302,8 @@ export class MeetingsService {
 
   async updateMeeting(id: string, dto: UpdateMeetingDto, actor: SessionUser) {
     await this.assertMeeting(id, actor);
+    // A meeting's people are managed on its page (Add people), never replaced by the edit form.
+    dto.participantIds = undefined;
     const current = await this.editableMeeting(id);
     if (dto.participantIds) await this.assertActiveParticipants(dto.participantIds, actor);
 
@@ -392,7 +397,11 @@ export class MeetingsService {
       await this.audit(actor, 'meeting.skip', 'meeting', id, meta);
       return { deleted: false, skipped: true };
     }
-    await this.prisma.meeting.delete({ where: { id } });
+    await this.prisma.$transaction([
+      this.prisma.meeting.delete({ where: { id } }),
+      // The people added just for this meeting go with it.
+      this.prisma.participant.deleteMany({ where: { scope: meetingScope(id) } }),
+    ]);
     await this.audit(actor, 'meeting.delete', 'meeting', id, meta);
     return { deleted: true, skipped: false };
   }

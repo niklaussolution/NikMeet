@@ -30,10 +30,10 @@ import { parseParticipantSheet } from './sheet-parser';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
-/** Admins see the admin list; each trainer sees only their own list. */
+/** Trainers' own student lists (admins add people to a meeting from the meeting itself). */
 @Controller('participants')
 @UseGuards(AuthGuard)
-@UserRoles('ADMIN', 'TRAINER')
+@UserRoles('TRAINER')
 export class ParticipantsController {
   constructor(private readonly participants: ParticipantsService) {}
 

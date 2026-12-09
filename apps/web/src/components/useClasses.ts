@@ -17,8 +17,7 @@ export const classLabel = (c: { title: string; trainer?: string | null; schedule
   (c.trainer ? `${c.title} · ${c.trainer}` : c.title) + (c.scheduled === false ? ' (schedule not set)' : '');
 
 /**
- * Classes to put people in and to filter by: a trainer's own classes, or every
- * trainer's classes for an admin. `open` leaves out stopped classes.
+ * Classes to put people in and to filter by: the trainer's own classes. `open` leaves out stopped classes.
  */
 export function useClassOptions(): { all: ClassOption[]; open: ClassOption[]; reload: () => void } {
   const [all, setAll] = useState<ClassOption[]>([]);

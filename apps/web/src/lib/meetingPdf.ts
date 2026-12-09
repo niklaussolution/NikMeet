@@ -19,6 +19,7 @@ interface RosterData {
     email: string;
     type: 'HOST' | 'LISTED' | 'UNLISTED';
     role: 'HOST' | 'COHOST' | 'PARTICIPANT';
+    participantId: string | null;
     firstJoinedAt: string | null;
     lastLeftAt: string | null;
   }[];
@@ -35,8 +36,8 @@ const statusText = (s: Status, remarks: string | null) =>
 const plain = (s: string) => s.replace(/[^\x20-\x7E -ÿ–—’]/g, '').trim();
 
 /**
- * A meeting report as a PDF: what the meeting was, when it ran, who was
- * expected and their attendance, and everyone who joined.
+ * A meeting report as a PDF: what the meeting was, when it ran, and one
+ * table of everyone who joined or was expected, with their attendance.
  */
 export async function downloadMeetingPdf(meetingId: string) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
@@ -105,45 +106,47 @@ export async function downloadMeetingPdf(meetingId: string) {
     y += 8;
   };
 
-  // Attendance of the expected list
+  // One table: everyone who joined, then expected people who did not, each with their attendance.
+  const marks = new Map((att?.rows ?? []).map((r) => [r.participant.id, r]));
+  const joined = (roster?.attendees ?? []).filter((a) => a.firstJoinedAt);
+  const joinedListed = new Set(joined.map((a) => a.participantId).filter(Boolean));
+  type Line = { name: string; email: string; role: string; joinedAt: string; leftAt: string; status: Status | null; remarks: string | null };
+  const lines: Line[] = [
+    ...joined.map((a) => {
+      const mark = a.participantId ? marks.get(a.participantId) : undefined;
+      return {
+        name: a.displayName,
+        email: a.email,
+        role: a.role === 'HOST' ? 'Host' : a.role === 'COHOST' ? 'Co-host' : a.type === 'LISTED' ? 'Participant' : 'Guest',
+        joinedAt: formatTime(a.firstJoinedAt!),
+        leftAt: a.lastLeftAt ? formatTime(a.lastLeftAt) : '-',
+        status: mark ? mark.status : null,
+        remarks: mark?.remarks ?? null,
+      };
+    }),
+    ...(att?.rows ?? [])
+      .filter((r) => !joinedListed.has(r.participant.id))
+      .map((r) => ({
+        name: r.participant.name,
+        email: r.participant.email,
+        role: 'Participant',
+        joinedAt: 'Did not join',
+        leftAt: '-',
+        status: r.status,
+        remarks: r.remarks,
+      })),
+  ];
+
+  heading(`Participants (${lines.length})`);
   if (att && att.rows.length > 0) {
     const s = att.summary;
-    heading('Attendance');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...MUTED);
-    doc.text(`Expected ${s.total}   |   Present ${s.present}   |   Absent ${s.absent}   |   Custom ${s.custom ?? 0}   |   Not marked ${s.unmarked}`, M, y + 10);
-    y += 18;
-    autoTable(doc, {
-      startY: y,
-      margin: { left: M, right: M },
-      head: [['#', 'Name', 'Email', 'Attendance', 'Joined', 'Left', 'Minutes']],
-      body: att.rows.map((r, i) => [
-        String(i + 1),
-        plain(r.participant.name),
-        r.participant.email,
-        plain(statusText(r.status, r.remarks)),
-        r.evidence.firstJoinedAt ? formatTime(r.evidence.firstJoinedAt) : '-',
-        r.evidence.lastLeftAt ? formatTime(r.evidence.lastLeftAt) : r.evidence.joined ? 'end' : '-',
-        r.evidence.joined ? String(r.evidence.minutes) : '-',
-      ]),
-      headStyles: { fillColor: BRAND, textColor: 255, fontStyle: 'bold' },
-      styles: { fontSize: 9, cellPadding: 5, textColor: INK },
-      alternateRowStyles: { fillColor: [244, 247, 251] },
-      columnStyles: { 0: { cellWidth: 24 }, 3: { fontStyle: 'bold' } },
-      didParseCell: (d) => {
-        if (d.section !== 'body' || d.column.index !== 3) return;
-        const st = att.rows[d.row.index]?.status;
-        d.cell.styles.textColor = st === 'PRESENT' ? [4, 120, 87] : st === 'ABSENT' ? [185, 28, 28] : st === 'CUSTOM' ? [109, 40, 217] : MUTED;
-      },
-    });
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 24;
+    doc.text(`Present ${s.present}   |   Absent ${s.absent}   |   Custom ${s.custom ?? 0}   |   Not marked ${s.unmarked}   |   Expected ${s.total}`, M, y + 10);
+    y += 14;
   }
-
-  // Everyone who actually joined (host, listed people and guests)
-  const joined = (roster?.attendees ?? []).filter((a) => a.firstJoinedAt);
-  heading(`Everyone who joined (${joined.length})`);
-  if (joined.length === 0) {
+  if (lines.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(...MUTED);
@@ -152,19 +155,29 @@ export async function downloadMeetingPdf(meetingId: string) {
     autoTable(doc, {
       startY: y + 4,
       margin: { left: M, right: M },
-      head: [['#', 'Name', 'Email', 'Role', 'First joined', 'Last left']],
-      body: joined.map((a, i) => [
+      head: [['#', 'Name', 'Email', 'Role', 'Joined', 'Left', 'Attendance']],
+      body: lines.map((l, i) => [
         String(i + 1),
-        plain(a.displayName),
-        a.email,
-        a.role === 'HOST' ? 'Host' : a.role === 'COHOST' ? 'Co-host' : a.type === 'LISTED' ? 'Listed' : 'Guest',
-        formatTime(a.firstJoinedAt!),
-        a.lastLeftAt ? formatTime(a.lastLeftAt) : '-',
+        plain(l.name),
+        l.email,
+        l.role,
+        l.joinedAt,
+        l.leftAt,
+        // Host and guests have no attendance.
+        l.status ? plain(statusText(l.status, l.remarks)) : '-',
       ]),
-      headStyles: { fillColor: [51, 65, 85], textColor: 255, fontStyle: 'bold' },
+      headStyles: { fillColor: BRAND, textColor: 255, fontStyle: 'bold' },
       styles: { fontSize: 9, cellPadding: 5, textColor: INK },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: { 0: { cellWidth: 24 } },
+      alternateRowStyles: { fillColor: [244, 247, 251] },
+      columnStyles: { 0: { cellWidth: 24 }, 6: { fontStyle: 'bold' } },
+      didParseCell: (d) => {
+        if (d.section !== 'body') return;
+        const l = lines[d.row.index];
+        if (d.column.index === 4 && l?.joinedAt === 'Did not join') d.cell.styles.textColor = MUTED;
+        if (d.column.index !== 6) return;
+        const st = l?.status;
+        d.cell.styles.textColor = st === 'PRESENT' ? [4, 120, 87] : st === 'ABSENT' ? [185, 28, 28] : st === 'CUSTOM' ? [109, 40, 217] : MUTED;
+      },
     });
   }
 

@@ -7,7 +7,7 @@ import { classLabel, type ClassOption } from '@/components/useClasses';
 
 interface Props {
   participant?: Participant | null;
-  /** Running classes to choose this person's batch from (a trainer's own, or all for an admin). */
+  /** Running classes to choose this person's batch from (the trainer's own). */
   classes?: ClassOption[] | null;
   onSaved: (p: Participant) => void;
   onCancel: () => void;

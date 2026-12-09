@@ -14,7 +14,6 @@ const NAV: Record<UserRole, NavItem[]> = {
   ADMIN: [
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/meetings', label: 'Meetings' },
-    { href: '/participants', label: 'Participants' },
     { href: '/trainers', label: 'Trainers' },
   ],
   TRAINER: [

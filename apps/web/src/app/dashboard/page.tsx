@@ -11,12 +11,6 @@ const sections = [
     phase: 'Ready',
   },
   {
-    title: 'Participants',
-    text: 'Your participant list: import it from a sheet or add people one by one.',
-    href: '/participants',
-    phase: 'Ready',
-  },
-  {
     title: 'Trainers',
     text: 'Add trainers. Each one runs their own recurring classes with their own participant list.',
     href: '/trainers',
@@ -37,9 +31,9 @@ function Dashboard() {
   return (
     <>
       <h1 className="text-2xl font-semibold">Welcome, {user?.name}</h1>
-      <p className="mt-1 text-slate-500">Manage meetings, your participant list and trainers.</p>
+      <p className="mt-1 text-slate-500">Manage meetings and trainers.</p>
 
-      <div className="mt-8 grid gap-4 md:grid-cols-3">
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
         {sections.map((c) => {
           const card = (
             <div
