@@ -156,8 +156,14 @@ export class ParticipantsService {
    * checked first; if any has a problem nothing is saved and rowErrors (by row
    * index) says what to fix.
    */
-  async addMany(rows: CreateParticipantDto[], actor: SessionUser) {
+  /**
+   * `opts.by`: the admin doing it for a trainer (`actor` is then that trainer).
+   * `opts.moveExisting`: a student already in the list is put in the chosen
+   * class instead of being reported as a duplicate.
+   */
+  async addMany(rows: CreateParticipantDto[], actor: SessionUser, opts: { by?: SessionUser; moveExisting?: boolean } = {}) {
     const scope = scopeOf(actor);
+    const by = opts.by ?? actor;
     const rowErrors: Record<number, FieldErrors & { seriesId?: string }> = {};
     const clean = rows.map((r, i) => {
       const name = normalizeName(r.name);
@@ -165,6 +171,8 @@ export class ParticipantsService {
       const mobile = normalizeMobile(r.mobile);
       const errors = validateParticipantFields(name, email, mobile);
       if (Object.keys(errors).length) rowErrors[i] = errors;
+      // An admin assigning students must put each one in a class (batch).
+      if (opts.by && !r.seriesId) rowErrors[i] = { ...rowErrors[i], seriesId: 'Choose a class' };
       return { name, email, mobile: mobile || null, notes: r.notes?.trim() || null, seriesId: r.seriesId || null };
     });
 
@@ -174,11 +182,12 @@ export class ParticipantsService {
       if (firstRow.has(c.email)) rowErrors[i] = { ...rowErrors[i], email: `Same email as row ${firstRow.get(c.email)! + 1}` };
       else firstRow.set(c.email, i);
     });
-    const existing = await this.prisma.participant.findMany({ where: { scope, email: { in: [...firstRow.keys()] } }, select: { email: true } });
-    const known = new Set(existing.map((e) => e.email));
-    clean.forEach((c, i) => {
-      if (known.has(c.email) && !rowErrors[i]?.email) rowErrors[i] = { ...rowErrors[i], email: 'Already in your participant list' };
-    });
+    const existing = await this.prisma.participant.findMany({ where: { scope, email: { in: [...firstRow.keys()] } }, select: { id: true, email: true } });
+    const known = new Map(existing.map((e) => [e.email, e.id]));
+    if (!opts.moveExisting)
+      clean.forEach((c, i) => {
+        if (known.has(c.email) && !rowErrors[i]?.email) rowErrors[i] = { ...rowErrors[i], email: 'Already in your participant list' };
+      });
 
     const classIds = [...new Set(clean.map((c) => c.seriesId).filter((x): x is string => !!x))];
     for (const id of classIds) {
@@ -194,20 +203,32 @@ export class ParticipantsService {
     const result = await this.prisma.$transaction(
       async (tx) => {
         const byClass = new Map<string, string[]>();
+        let created = 0;
+        let updated = 0;
         for (const c of clean) {
-          const p = await tx.participant.create({
-            data: { name: c.name, email: c.email, mobile: c.mobile, notes: c.notes, createdById: actor.id, ...listOf(actor) },
-            select: { id: true },
-          });
-          if (c.seriesId) byClass.set(c.seriesId, [...(byClass.get(c.seriesId) ?? []), p.id]);
+          let id = known.get(c.email);
+          if (id) {
+            // Already a student of this trainer: keep them, refresh the mobile, make sure they are active.
+            await tx.participant.update({ where: { id }, data: { isActive: true, ...(c.mobile ? { mobile: c.mobile } : {}) } });
+            updated++;
+          } else {
+            id = (
+              await tx.participant.create({
+                data: { name: c.name, email: c.email, mobile: c.mobile, notes: c.notes, createdById: by.id, ...listOf(actor) },
+                select: { id: true },
+              })
+            ).id;
+            created++;
+          }
+          if (c.seriesId) byClass.set(c.seriesId, [...(byClass.get(c.seriesId) ?? []), id]);
         }
         let placed = 0;
         for (const [seriesId, ids] of byClass) placed += await this.inClass(tx, ids, seriesId, actor);
-        return { created: clean.length, placed };
+        return { created, updated, placed };
       },
       { timeout: 60_000 },
     );
-    await this.audit(actor, 'participant.create-many', null, result);
+    await this.audit(by, 'participant.create-many', null, { ...result, ...(opts.by ? { forTrainer: actor.id } : {}) });
     return { ...result, rowErrors: {} };
   }
 

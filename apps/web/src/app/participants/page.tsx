@@ -5,7 +5,7 @@ import { AppShell } from '@/components/AppShell';
 import { Button, Modal, inputClass } from '@/components/ui';
 import { api, Participant } from '@/lib/api';
 import { ParticipantForm } from './ParticipantForm';
-import { AddParticipantsForm } from './AddParticipantsForm';
+import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import { ImportWizard } from './ImportWizard';
 import { classLabel, useClassOptions } from '@/components/useClasses';
 import { DeleteDialog } from '@/components/DeleteDialog';

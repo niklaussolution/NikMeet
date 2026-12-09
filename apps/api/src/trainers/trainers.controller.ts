@@ -3,12 +3,34 @@ import { AuthGuard, CurrentUser } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
 import { AssignClassDto, CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
 import { TrainersService } from './trainers.service';
+import { ParticipantsService } from '../participants/participants.service';
+import { AddManyDto } from '../participants/participants.dto';
 
 /** Admin only (AuthGuard's default). */
 @Controller('trainers')
 @UseGuards(AuthGuard)
 export class TrainersController {
-  constructor(private readonly trainers: TrainersService) {}
+  constructor(
+    private readonly trainers: TrainersService,
+    private readonly participants: ParticipantsService,
+  ) {}
+
+  /** The trainer's classes, to choose a batch from when assigning students. */
+  @Get(':id/classes')
+  async classes(@Param('id', ParseUUIDPipe) id: string) {
+    return this.participants.classes(await this.trainers.asActor(id));
+  }
+
+  /**
+   * Admin assigns students to a trainer: they go on the trainer's own list and
+   * into the chosen class (batch), so they are on every session of that class.
+   * A student the trainer already has is moved to the chosen class.
+   */
+  @Post(':id/students')
+  @HttpCode(200)
+  async assignStudents(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddManyDto, @CurrentUser() user: SessionUser) {
+    return this.participants.addMany(dto.rows, await this.trainers.asActor(id), { by: user, moveExisting: true });
+  }
 
   @Get()
   list() {

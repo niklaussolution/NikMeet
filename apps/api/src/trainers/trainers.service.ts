@@ -117,6 +117,13 @@ export class TrainersService {
     return this.get(id);
   }
 
+  /** The trainer as the one whose list and classes an admin is working on. */
+  async asActor(id: string): Promise<SessionUser> {
+    const t = await this.prisma.user.findFirst({ where: { id, role: UserRole.TRAINER }, select: { id: true, name: true, email: true, role: true } });
+    if (!t) throw new NotFoundException('Trainer not found');
+    return t;
+  }
+
   private async get(id: string) {
     const t = await this.prisma.user.findFirst({
       where: { id, role: UserRole.TRAINER },

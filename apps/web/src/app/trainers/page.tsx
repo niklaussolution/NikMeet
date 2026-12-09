@@ -6,6 +6,9 @@ import { Button, Field, Modal, inputClass } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { describeSeries } from '@/lib/meetings';
 import { DeleteDialog } from '@/components/DeleteDialog';
+import { AddParticipantsForm } from '@/components/AddParticipantsForm';
+import type { ClassOption } from '@/components/useClasses';
+import { FiUserPlus } from 'react-icons/fi';
 
 interface TrainerDeleteImpact {
   name: string;
@@ -54,6 +57,7 @@ function Trainers() {
   const [editing, setEditing] = useState<Trainer | 'new' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ trainer: Trainer; impact: TrainerDeleteImpact } | null>(null);
+  const [assigning, setAssigning] = useState<Trainer | null>(null);
 
   async function startDelete(t: Trainer) {
     try {
@@ -129,7 +133,10 @@ function Trainers() {
                 <div className="text-sm text-slate-500">
                   {t.classes} {t.classes === 1 ? 'class' : 'classes'} · {t.participants} participants
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => setAssigning(t)} disabled={!t.isActive} title={t.isActive ? undefined : 'Turn the account on first'}>
+                    <FiUserPlus aria-hidden /> Assign students
+                  </Button>
                   <Button variant="secondary" onClick={() => setEditing(t)}>
                     Edit
                   </Button>
@@ -208,6 +215,20 @@ function Trainers() {
         }}
       />
 
+      <Modal open={!!assigning} title={assigning ? `Assign students to ${assigning.name}` : ''} onClose={() => setAssigning(null)} wide>
+        {assigning && (
+          <AssignStudents
+            trainer={assigning}
+            onCancel={() => setAssigning(null)}
+            onSaved={async (msg) => {
+              setNotice(`${assigning.name}: ${msg}.`);
+              setAssigning(null);
+              await load();
+            }}
+          />
+        )}
+      </Modal>
+
       <TrainerDialog
         target={editing}
         onClose={() => setEditing(null)}
@@ -218,6 +239,41 @@ function Trainers() {
         }}
       />
     </>
+  );
+}
+
+/** Loads the trainer's running classes, then the add form where every student needs a class (batch). */
+function AssignStudents({ trainer, onSaved, onCancel }: { trainer: Trainer; onSaved: (msg: string) => void; onCancel: () => void }) {
+  const [classes, setClasses] = useState<ClassOption[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<ClassOption[]>(`/trainers/${trainer.id}/classes`)
+      .then((list) => setClasses(list.filter((c) => c.isActive)))
+      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load the classes.'));
+  }, [trainer.id]);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!classes) return <p className="text-sm text-slate-500">Loading classes…</p>;
+  if (classes.length === 0)
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600">
+          {trainer.name} has no running class yet. Add a class name with <b>Edit</b>, then assign students to it.
+        </p>
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onCancel}>
+            Close
+          </Button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-600">
+        Students go on {trainer.name}&rsquo;s list in the class (batch) you choose and attend every session of that class. A student {trainer.name} already has
+        is moved to the chosen class.
+      </p>
+      <AddParticipantsForm classes={classes} endpoint={`/trainers/${trainer.id}/students`} classRequired noun="student" onCancel={onCancel} onSaved={onSaved} />
+    </div>
   );
 }
 
