@@ -84,7 +84,7 @@ function MeetingView() {
   const del = meetingDeleteCopy(m);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       {/* Class sessions belong to a trainer's class; one-off meetings to the admin list. */}
       <Link href={m.series ? `/classes/${m.series.id}` : '/meetings'} className="text-sm text-slate-500 hover:text-ink">
         {m.series ? `← ${m.series.title}` : '← Meetings'}
@@ -197,8 +197,11 @@ function MeetingView() {
         </div>
       )}
 
+      {/* Phones: one column. Laptops: attendance, polls and people left; link and settings right. */}
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <aside className="space-y-4 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">
       {m.status !== 'CANCELLED' && m.status !== 'ENDED' && (
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="font-semibold">{m.series ? 'Class link' : 'Meeting link'}</h2>
           <p className="mt-0.5 mb-3 text-sm text-slate-500">
             {m.series
@@ -209,17 +212,20 @@ function MeetingView() {
         </section>
       )}
 
-      <section className="mt-6 grid gap-3 sm:grid-cols-3">
+      <section className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-label="Meeting settings">
         <Setting label="Waiting room" on={m.waitingRoomEnabled} />
         <Setting label="Chat" on={m.chatEnabled} />
         <Setting label="Participant screen share" on={m.screenShareEnabled} />
       </section>
 
-      {m.description && <p className="mt-6 whitespace-pre-line text-slate-700">{m.description}</p>}
+      {m.description && <p className="whitespace-pre-line rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">{m.description}</p>}
+      </aside>
+
+      <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1 [&>section:first-child]:mt-0">
 
       {/* Everyone on the list, plus guests who joined without being on it. */}
       {(m.status === 'LIVE' || m.status === 'ENDED') && (
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-semibold">Attendance</h2>
@@ -250,6 +256,8 @@ function MeetingView() {
         canEdit={isAdmin && !m.seriesId && (m.status === 'SCHEDULED' || m.status === 'LIVE')}
         onChanged={load}
       />
+      </div>
+      </div>
     </div>
   );
 }
@@ -265,7 +273,7 @@ function MeetingPolls({ call, live, ended }: { call: Call; live: boolean; ended:
   }, [call]);
   useEffect(load, [load]);
   return (
-    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="font-semibold">Polls &amp; quiz</h2>
       <p className="mb-3 mt-0.5 text-sm text-slate-500">
         {ended
@@ -284,7 +292,7 @@ function MeetingPolls({ call, live, ended }: { call: Call; live: boolean; ended:
 
 function Setting({ label, on }: { label: string; on: boolean }) {
   return (
-    <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+    <div className="flex items-center justify-between px-4 py-3 text-sm">
       <span>{label}</span>
       <span className={on ? 'font-medium text-emerald-700' : 'text-slate-400'}>{on ? 'On' : 'Off'}</span>
     </div>

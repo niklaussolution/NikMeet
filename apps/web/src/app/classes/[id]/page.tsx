@@ -166,7 +166,7 @@ function ClassView() {
   const canStart = next && (next.status === 'LIVE' || new Date(next.scheduledStart).getTime() - Date.now() < 12 * 3600 * 1000);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <Link href="/classes" className="text-sm text-slate-500 hover:text-ink">
         ← Classes
       </Link>
@@ -256,15 +256,10 @@ function ClassView() {
         }}
       />
 
-      {s.isActive && (
-        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="font-semibold">Permanent class link</h2>
-          <p className="mt-0.5 mb-3 text-sm text-slate-500">Students use this same link every day. It opens the session that is live or coming up next.</p>
-          <CopyLink code={s.joinCode} />
-        </section>
-      )}
 
-      <section className="mt-6">
+      {/* Phones: one column (link, sessions, students, history). Laptops: sessions left, link and students right. */}
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <section className="order-2 min-w-0 lg:col-start-1 lg:row-start-1">
         <h2 className="mb-3 font-semibold">Upcoming sessions</h2>
         {s.upcomingSessions.length === 0 ? (
           <p className="text-sm text-slate-500">No upcoming sessions.</p>
@@ -340,6 +335,25 @@ function ClassView() {
           </div>
         )}
       </section>
+      <section className="order-5 min-w-0 lg:col-start-1 lg:row-start-2">
+        <h2 className="mb-3 font-semibold">Ended and cancelled sessions</h2>
+        <PastSessions key={historyKey} seriesId={s.id} />
+      </section>
+      <aside className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:space-y-6">
+      {s.isActive && (
+        <section className="order-1 rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="font-semibold">Permanent class link</h2>
+          <p className="mt-0.5 mb-3 text-sm text-slate-500">Students use this same link every day. It opens the session that is live or coming up next.</p>
+          <CopyLink code={s.joinCode} />
+        </section>
+      )}
+      {s.description && <p className="order-3 whitespace-pre-line rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">{s.description}</p>}
+      <section className="order-4 min-w-0">
+        <h2 className="mb-3 font-semibold">Students · {s.invitees.length}</h2>
+        <ClassStudents people={s.invitees} />
+      </section>
+      </aside>
+      </div>
       <RescheduleDialog
         session={moving}
         defaultTime={s.startTimeLocal}
@@ -370,17 +384,8 @@ function ClassView() {
         }}
       />
 
-      {s.description && <p className="mt-6 whitespace-pre-line text-slate-700">{s.description}</p>}
 
-      <section className="mt-6">
-        <h2 className="mb-3 font-semibold">Students · {s.invitees.length}</h2>
-        <ClassStudents people={s.invitees} />
-      </section>
 
-      <section className="mt-8">
-        <h2 className="mb-3 font-semibold">Ended and cancelled sessions</h2>
-        <PastSessions key={historyKey} seriesId={s.id} />
-      </section>
     </div>
   );
 }

@@ -267,7 +267,7 @@ export function AddParticipantsForm({
           <div className="flex flex-wrap items-center gap-2">
             {showClass && (
               <select
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} w-auto!`}
                 value={pasteClass}
                 onChange={(e) => setPasteClass(e.target.value)}
                 aria-label="Class for the pasted people"

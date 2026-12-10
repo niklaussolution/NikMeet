@@ -9,6 +9,8 @@ import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import { ImportWizard } from './ImportWizard';
 import { classLabel, useClassOptions } from '@/components/useClasses';
 import { DeleteDialog } from '@/components/DeleteDialog';
+import { ActionMenu } from '@/components/ActionMenu';
+import { FiEdit2, FiPower, FiTrash2 } from 'react-icons/fi';
 
 interface DeleteImpact {
   people: number;
@@ -53,7 +55,7 @@ function ParticipantsDirectory() {
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   /** People about to be deleted, with what that would remove. */
   const [deleting, setDeleting] = useState<{ ids: string[]; label: string; impact: DeleteImpact } | null>(null);
-  const cols = 7;
+  const cols = 6;
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 300);
@@ -148,7 +150,7 @@ function ParticipantsDirectory() {
           placeholder="Search name, email or mobile"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className={`${inputClass} max-w-sm bg-white`}
+          className={`${inputClass} bg-white sm:max-w-sm`}
         />
         <div className="flex rounded-lg border border-slate-300 bg-white p-0.5 text-sm">
           {(['active', 'inactive', 'all'] as const).map((s) => (
@@ -162,7 +164,7 @@ function ParticipantsDirectory() {
           ))}
         </div>
         <select
-          className={`${inputClass} w-auto min-w-48 bg-white`}
+          className={`${inputClass} bg-white sm:w-auto! sm:min-w-48`}
           value={classFilter}
           onChange={(e) => setClassFilter(e.target.value)}
           aria-label="Filter by class"
@@ -208,12 +210,13 @@ function ParticipantsDirectory() {
                   aria-label="Select everyone on this page"
                 />
               </th>
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Email</th>
+              <th className="px-4 py-3 font-medium">Participant</th>
               <th className="px-4 py-3 font-medium">Mobile</th>
               <th className="px-4 py-3 font-medium">Batch</th>
               <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3" />
+              <th className="w-12 px-4 py-3">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -249,14 +252,20 @@ function ParticipantsDirectory() {
                     aria-label={`Select ${p.name}`}
                   />
                 </td>
-                <td className="px-4 py-3 pr-10 font-medium sm:pr-4">{p.name}</td>
-                <td className="px-4 py-3 text-slate-600">{p.email}</td>
-                <td className="px-4 py-3 text-slate-600" data-label="Mobile">{p.mobile ?? '—'}</td>
+                <td className="max-w-[22rem] px-4 py-3 pr-10 sm:pr-4">
+                  <div className="truncate font-medium">{p.name}</div>
+                  <div className="truncate text-xs text-slate-500" title={p.email}>
+                    {p.email}
+                  </div>
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-slate-600" data-label="Mobile">
+                  {p.mobile ?? '—'}
+                </td>
                 <td className="px-4 py-3">
                   {p.batches?.length ? (
                     <div className="flex flex-wrap gap-1">
                       {p.batches.map((b) => (
-                        <span key={b.id} className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+                        <span key={b.id} className="max-w-[16rem] truncate whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700" title={classLabel(b)}>
                           {classLabel(b)}
                         </span>
                       ))}
@@ -272,16 +281,29 @@ function ParticipantsDirectory() {
                     {p.isActive ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="nm-actions px-4 py-3 text-right whitespace-nowrap">
-                  <Button variant="ghost" onClick={() => setEditing(p)}>
-                    Edit
-                  </Button>
-                  <Button variant="ghost" onClick={() => toggleActive(p)}>
-                    {p.isActive ? 'Deactivate' : 'Reactivate'}
-                  </Button>
-                  <Button variant="ghost" className="text-red-600" onClick={() => startDelete([p.id], p.name)}>
-                    Delete
-                  </Button>
+                <td className="nm-actions px-4 py-3 text-right">
+                  {/* Phones: the actions as buttons; wider screens: a ⋮ menu so the table stays tidy. */}
+                  <div className="flex gap-1 sm:hidden">
+                    <Button variant="ghost" onClick={() => setEditing(p)}>
+                      Edit
+                    </Button>
+                    <Button variant="ghost" onClick={() => toggleActive(p)}>
+                      {p.isActive ? 'Deactivate' : 'Reactivate'}
+                    </Button>
+                    <Button variant="ghost" className="text-red-600" onClick={() => startDelete([p.id], p.name)}>
+                      Delete
+                    </Button>
+                  </div>
+                  <div className="hidden justify-end sm:flex">
+                    <ActionMenu
+                      label={`Actions for ${p.name}`}
+                      actions={[
+                        { key: 'edit', label: 'Edit', icon: <FiEdit2 />, onClick: () => setEditing(p) },
+                        { key: 'active', label: p.isActive ? 'Deactivate' : 'Reactivate', icon: <FiPower />, onClick: () => toggleActive(p) },
+                        { key: 'delete', label: 'Delete', icon: <FiTrash2 />, danger: true, onClick: () => startDelete([p.id], p.name) },
+                      ]}
+                    />
+                  </div>
                 </td>
               </tr>
             ))}

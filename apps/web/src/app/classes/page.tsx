@@ -51,7 +51,7 @@ function ClassesList() {
   }
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <DeleteDialog
         open={!!target}
         title="Delete recurring class?"
@@ -79,7 +79,7 @@ function ClassesList() {
         <Link
           key={s.id}
           href={`/classes/${s.id}`}
-          className="rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand-500 hover:shadow-sm"
+          className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 transition before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-brand-500 before:opacity-0 before:transition hover:border-brand-500 hover:shadow-[0_8px_24px_rgba(255,122,26,0.12)] hover:before:opacity-100"
         >
           <div className="flex items-start justify-between gap-3">
             <h3 className="font-semibold">{s.title}</h3>

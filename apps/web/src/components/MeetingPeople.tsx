@@ -35,7 +35,7 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
   }
 
   return (
-    <section className="mt-6">
+    <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-semibold">
           <FiUsers className="text-brand-600" aria-hidden /> Expected participants · {people.length}

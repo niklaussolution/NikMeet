@@ -21,36 +21,26 @@ export function ClassStudents({ people }: { people: PersonRef[] }) {
       <div className="border-b border-slate-200 p-3">
         <input type="search" placeholder="Search students" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} />
       </div>
-      <div className="max-h-96 overflow-auto">
-        <table className="nm-stack w-full text-left text-sm">
-          <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-3 py-2 font-medium">Name</th>
-              <th className="px-3 py-2 font-medium">Email</th>
-              <th className="px-3 py-2 font-medium">Mobile</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((p) => (
-              <tr key={p.id} className="border-t border-slate-100">
-                <td className="px-3 py-2 font-medium">
-                  {p.name}
-                  {p.isActive === false && <span className="ml-2 text-xs font-normal text-slate-400">(inactive)</span>}
-                </td>
-                <td className="px-3 py-2 text-slate-600">{p.email}</td>
-                <td className="px-3 py-2 text-slate-600" data-label="Mobile">{p.mobile ?? '—'}</td>
-              </tr>
-            ))}
-            {shown.length === 0 && (
-              <tr>
-                <td colSpan={3} className="px-3 py-6 text-center text-slate-500">
-                  No student matches “{query}”.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <ul className="max-h-[28rem] divide-y divide-slate-100 overflow-auto">
+        {shown.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700" aria-hidden>
+              {(p.name.trim()[0] ?? '?').toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">
+                {p.name}
+                {p.isActive === false && <span className="ml-2 text-xs font-normal text-slate-400">(inactive)</span>}
+              </span>
+              <span className="block truncate text-xs text-slate-500" title={p.email}>
+                {p.email}
+                {p.mobile ? ` · ${p.mobile}` : ''}
+              </span>
+            </span>
+          </li>
+        ))}
+        {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-slate-500">No student matches “{query}”.</li>}
+      </ul>
     </div>
   );
 }

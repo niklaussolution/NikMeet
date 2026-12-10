@@ -453,7 +453,7 @@ function AssignRow({ cls, trainers, onDone }: { cls: UnassignedClass; trainers: 
           </div>
         </div>
         <select
-          className={`${inputClass} w-auto min-w-44`}
+          className={`${inputClass} w-auto! min-w-44`}
           value={trainerId}
           onChange={(e) => setTrainerId(e.target.value)}
           aria-label={`Trainer for ${cls.title}`}
