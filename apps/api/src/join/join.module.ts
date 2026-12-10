@@ -9,11 +9,14 @@ import { LiveService } from './live.service';
 import { MeetingAccessGuard } from './meeting-access.guard';
 import { GoogleSignin } from './google-signin';
 import { JoinService } from './join.service';
+import { ClassroomController } from '../classroom/classroom.controller';
+import { ClassroomService } from '../classroom/classroom.service';
 
 @Module({
   imports: [AuthModule, MeetingsModule],
-  controllers: [PublicJoinFlowController, MeetingControlController, LivekitWebhookController],
-  providers: [GoogleSignin, JoinService, LiveService, CapacityService, LivekitService, AttendeeGuard, MeetingAccessGuard],
+  // Classroom tools (polls, Q&A, whiteboard) use the same meeting access rules.
+  controllers: [PublicJoinFlowController, MeetingControlController, LivekitWebhookController, ClassroomController],
+  providers: [GoogleSignin, JoinService, LiveService, CapacityService, LivekitService, AttendeeGuard, MeetingAccessGuard, ClassroomService],
   exports: [JoinService, CapacityService, LivekitService],
 })
 export class JoinModule {}

@@ -19,6 +19,12 @@ export interface RoomState {
   locked: boolean;
   /** Identity the host pinned for everyone, or null. Lives only in the room. */
   spotlight?: string | null;
+  /** Whiteboard shown to everyone instead of the video. Lives only in the room. */
+  board?: boolean;
+  /** Participants may draw on the whiteboard (host and co-hosts always can). */
+  boardDraw?: boolean;
+  /** Participants may draw on a shared screen (host and co-hosts always can). */
+  annotateAll?: boolean;
 }
 
 export type MediaKind = 'microphone' | 'camera';

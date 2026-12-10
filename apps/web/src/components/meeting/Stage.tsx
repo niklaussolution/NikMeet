@@ -19,6 +19,7 @@ import {
 import { RoomEvent, Track, type Participant } from 'livekit-client';
 import { useMyRole, useRoomApi, useRoomState } from './roomHooks';
 import { IS_PHONE } from './useLocalMedia';
+import { AnnotationLayer } from './Annotation';
 import { FaHand } from 'react-icons/fa6';
 import { FiVideoOff, FiX } from 'react-icons/fi';
 import { MdOutlinePushPin, MdPushPin } from 'react-icons/md';
@@ -205,9 +206,12 @@ export function Tile() {
   const role = attributes?.role;
   const pins = usePins();
   const id = participant?.identity;
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const isScreen = ref?.source === Track.Source.ScreenShare;
   return (
-    <div className="nm-tile" style={{ position: 'relative', height: '100%', width: '100%', containerType: 'size' }}>
+    <div ref={setBox} className="nm-tile" style={{ position: 'relative', height: '100%', width: '100%', containerType: 'size' }}>
       <ParticipantTile style={{ height: '100%' }} />
+      {isScreen && id && <AnnotationLayer sharer={id} container={box} compact={(box?.clientWidth ?? 0) < 360} />}
       {participant && <Avatar name={participant.name || participant.identity} seed={participant.identity} />}
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {attributes?.hand && (
@@ -488,6 +492,8 @@ interface Pip {
   tryEnter: () => Promise<boolean>;
   /** Whose video the mini window (and the phone full screen view) shows. */
   current: TrackReferenceOrPlaceholder | undefined;
+  /** The video element itself (phone full screen draws annotations over it). */
+  video: HTMLVideoElement | null;
 }
 const PipContext = createContext<Pip>({
   supported: false,
@@ -495,6 +501,7 @@ const PipContext = createContext<Pip>({
   enter: () => {},
   tryEnter: async () => false,
   current: undefined,
+  video: null,
 });
 export const usePip = () => useContext(PipContext);
 
@@ -641,7 +648,9 @@ export function PipProvider({ title, notify, children }: { title: string; notify
     }
   }, []);
 
-  const value = useMemo(() => ({ supported, active, enter, tryEnter, current: pick }), [supported, active, enter, tryEnter, pick]);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => setVideoEl(videoRef.current), []);
+  const value = useMemo(() => ({ supported, active, enter, tryEnter, current: pick, video: videoEl }), [supported, active, enter, tryEnter, pick, videoEl]);
   const isScreen = pick?.source === Track.Source.ScreenShare;
   return (
     <PipContext.Provider value={value}>
@@ -694,7 +703,7 @@ export function MiniWindowButton({ className }: { className?: string }) {
  * and a small view of my own camera. The video itself is PipProvider's.
  */
 export function ImmersiveStage({ controlsShown }: { controlsShown: boolean }) {
-  const { current } = usePip();
+  const { current, video } = usePip();
   const pins = usePins();
   const mine = useTracks([Track.Source.Camera], { onlySubscribed: false }).find(
     (t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted && t.publication.track,
@@ -706,6 +715,12 @@ export function ImmersiveStage({ controlsShown }: { controlsShown: boolean }) {
 
   return (
     <div className="pointer-events-none absolute inset-0">
+      {/* Drawings over a shared screen; view only here, draw from the normal view. */}
+      {screen && current && video && (
+        <div className="fixed inset-0 z-[1]">
+          <AnnotationLayer sharer={current.participant.identity} video={video} compact />
+        </div>
+      )}
       {!current && (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-white/80">
           <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/10 text-3xl">

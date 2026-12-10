@@ -13,6 +13,7 @@ import { FiDownload, FiFileText } from 'react-icons/fi';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { DeleteDialog, meetingDeleteCopy } from '@/components/DeleteDialog';
 import { ReasonDialog } from '@/components/ReasonDialog';
+import { StaffPolls, type Call, type Poll } from '@/components/polls/Polls';
 import { api } from '@/lib/api';
 import { formatDateTime, formatDuration, formatTime, MeetingDetail, statusInfo } from '@/lib/meetings';
 
@@ -38,7 +39,8 @@ function MeetingView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
-  const isAdmin = useSessionUser()?.role === 'ADMIN';
+  const me = useSessionUser();
+  const isAdmin = me?.role === 'ADMIN';
 
   async function pdf() {
     setPdfBusy(true);
@@ -238,6 +240,9 @@ function MeetingView() {
         </section>
       )}
 
+      {/* The host prepares polls and quiz questions here and starts them in the meeting. */}
+      {me?.id === m.host.id && m.status !== 'CANCELLED' && <MeetingPolls call={meetingCall} live={m.status === 'LIVE'} ended={m.status === 'ENDED'} />}
+
       <MeetingPeople
         meetingId={m.id}
         people={m.invitees}
@@ -246,6 +251,34 @@ function MeetingView() {
         onChanged={load}
       />
     </div>
+  );
+}
+
+/** Polls & quiz questions for this meeting: prepare before, see answers and export scores after. */
+function MeetingPolls({ call, live, ended }: { call: Call; live: boolean; ended: boolean }) {
+  const [polls, setPolls] = useState<Poll[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    call<Poll[]>('/polls')
+      .then(setPolls)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the questions.'));
+  }, [call]);
+  useEffect(load, [load]);
+  return (
+    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+      <h2 className="font-semibold">Polls &amp; quiz</h2>
+      <p className="mb-3 mt-0.5 text-sm text-slate-500">
+        {ended
+          ? 'Questions from this meeting with everyone’s answers. Export the scores as a spreadsheet.'
+          : 'Prepare questions now. In the meeting, open Polls and press Start on each one; students answer live.'}
+      </p>
+      {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
+      {ended && polls && polls.length === 0 ? (
+        <p className="text-sm text-slate-500">No questions were asked in this meeting.</p>
+      ) : (
+        <StaffPolls call={call} polls={polls} live={live} reload={load} onError={setError} />
+      )}
+    </section>
   );
 }
 

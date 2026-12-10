@@ -24,6 +24,12 @@ export interface RoomState {
   locked: boolean;
   /** Identity pinned for everyone by the host/co-host. */
   spotlight: string | null;
+  /** The whiteboard is open for everyone. */
+  board: boolean;
+  /** Participants may draw on the whiteboard. */
+  boardDraw: boolean;
+  /** Participants may draw on a shared screen. */
+  annotateAll: boolean;
 }
 
 /** Room-wide settings the server keeps in the LiveKit room metadata. */
@@ -35,10 +41,31 @@ export function useRoomState(): RoomState {
       chatEnabled: s.chatEnabled !== false,
       locked: s.locked === true,
       spotlight: typeof s.spotlight === 'string' ? s.spotlight : null,
+      board: s.board === true,
+      boardDraw: s.boardDraw === true,
+      annotateAll: s.annotateAll === true,
     };
   } catch {
-    return { chatEnabled: true, locked: false, spotlight: null };
+    return { chatEnabled: true, locked: false, spotlight: null, board: false, boardDraw: false, annotateAll: false };
   }
+}
+
+/** Is this person the host or a co-host (from their server-set role attribute)? */
+export const isStaffRole = (role: string | undefined) => role === 'HOST' || role === 'COHOST';
+
+/** Calls `fn` at most once per `ms` (trailing call kept), for refetching on room pings. */
+export function useThrottled(fn: () => void, ms: number) {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  return useCallback(() => {
+    if (timer.current) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      fnRef.current();
+    }, ms);
+  }, [ms]);
 }
 
 /** My current role; the server updates it live when the host promotes or demotes me. */

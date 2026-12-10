@@ -173,6 +173,9 @@ model Meeting {
   attendees  MeetingAttendee[]
   attendance Attendance[]
   messages   ChatMessage[]
+  polls      Poll[]
+  questions  Question[]
+  whiteboard Whiteboard?
 
   @@unique([seriesId, scheduledStart]) // one session per series slot (idempotent generation)
   @@index([seriesId, slotStart])
@@ -247,6 +250,9 @@ model MeetingAttendee {
   participant Participant?        @relation(fields: [participantId], references: [id], onDelete: SetNull)
   sessions    ConnectionSession[]
   messages    ChatMessage[]
+  pollAnswers PollAnswer[]
+  questions   Question[]
+  votes       QuestionVote[]
 
   @@unique([meetingId, email])
   @@index([meetingId, admission])
@@ -334,6 +340,93 @@ model ChatMessage {
   attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
 
   @@index([meetingId, createdAt])
+}
+
+// ---------- Classroom tools: polls & quizzes, Q&A, whiteboard ----------
+
+enum PollKind {
+  SINGLE     // one answer
+  MULTIPLE   // several answers
+  TRUE_FALSE
+}
+
+enum PollStatus {
+  DRAFT  // made before or during the meeting, not shown to participants yet
+  OPEN   // participants can answer
+  CLOSED // answers locked; right answers shown
+}
+
+/// A poll, or a quiz question when it has right answers.
+model Poll {
+  id          String     @id @default(uuid()) @db.Uuid
+  meetingId   String     @db.Uuid
+  question    String
+  kind        PollKind
+  options     String[]
+  /// Indexes of the right options. Empty: a poll with no score.
+  correct     Int[]
+  status      PollStatus @default(DRAFT)
+  /// Participants see the live percentages (the host and co-hosts always do).
+  showResults Boolean    @default(false)
+  position    Int        @default(0)
+  createdAt   DateTime   @default(now())
+  openedAt    DateTime?
+  closedAt    DateTime?
+
+  meeting Meeting      @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  answers PollAnswer[]
+
+  @@index([meetingId, position])
+}
+
+model PollAnswer {
+  pollId     String   @db.Uuid
+  attendeeId String   @db.Uuid
+  choices    Int[]
+  answeredAt DateTime @default(now())
+
+  poll     Poll            @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@id([pollId, attendeeId])
+}
+
+/// A question asked in the Q&A panel.
+model Question {
+  id             String    @id @default(uuid()) @db.Uuid
+  meetingId      String    @db.Uuid
+  attendeeId     String    @db.Uuid
+  body           String
+  answered       Boolean   @default(false)
+  answer         String?
+  answeredByName String?
+  answeredAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  meeting  Meeting         @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+  votes    QuestionVote[]
+
+  @@index([meetingId, createdAt])
+}
+
+model QuestionVote {
+  questionId String @db.Uuid
+  attendeeId String @db.Uuid
+
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attendee MeetingAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, attendeeId])
+}
+
+/// The meeting's whiteboard (all pages), saved by the host's browser as it changes.
+model Whiteboard {
+  meetingId String   @id @db.Uuid
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 }
 
 /// Processed LiveKit webhook ids, for idempotency.

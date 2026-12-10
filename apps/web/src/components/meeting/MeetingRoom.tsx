@@ -22,8 +22,7 @@ import { ROLE_LABEL } from '@/lib/live';
 import { joinUrl } from '@/lib/meetings';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from './RoomPanels';
-import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
-import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
+import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
 import { FaHand } from 'react-icons/fa6';
 import {
   FiCheck,
@@ -42,6 +41,12 @@ import {
 } from 'react-icons/fi';
 import { MdCallEnd, MdOutlineCameraswitch, MdScreenShare, MdStopScreenShare } from 'react-icons/md';
 import { HandsQueue } from './HandsQueue';
+import { FiBarChart2, FiHelpCircle } from 'react-icons/fi';
+import { BsEasel } from 'react-icons/bs';
+import { AnnotationProvider } from './Annotation';
+import { PollsPanel, usePolls } from './PollsPanel';
+import { QaPanel, useQuestions } from './QaPanel';
+import { Whiteboard } from './Whiteboard';
 import {
   FullscreenButton,
   FullscreenProvider,
@@ -378,7 +383,7 @@ function KeepScreenAwake() {
   return null;
 }
 
-type Panel = 'people' | 'chat' | 'attendance' | null;
+type Panel = 'people' | 'chat' | 'attendance' | 'polls' | 'qa' | null;
 
 interface ChatPopup {
   id: string;
@@ -472,6 +477,25 @@ function RoomLayout({
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
   const peopleBadge = staff ? waiting + handCount : handCount;
 
+  // Polls: a participant hears about a new question and gets the panel opened.
+  const polls = usePolls((question) => {
+    if (staffRef.current) return;
+    notify(`New question: ${question.length > 60 ? `${question.slice(0, 60)}…` : question}`);
+    setPanel((p) => p ?? 'polls');
+  });
+  // Q&A: the host and co-hosts hear about new questions while the panel is closed.
+  const qa = useQuestions(() => {
+    if (staffRef.current && panelRef.current !== 'qa') notify('New question in Q&A.');
+  });
+  const { board } = useRoomState();
+  async function toggleBoard() {
+    try {
+      await api.call('/live/board', { method: 'POST', body: JSON.stringify({ open: !board }) });
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not open the whiteboard.');
+    }
+  }
+
   // Phone full screen: the controls float over the video and hide after a
   // few seconds; a tap on the video brings them back.
   const { immersive } = useFullscreen();
@@ -498,6 +522,7 @@ function RoomLayout({
   return (
     <PinProvider notify={notify}>
       <PipProvider title={title} notify={notify}>
+       <AnnotationProvider>
         <DeviceErrors notify={notify} />
         <UnlockAudio />
         <LeaveWarning />
@@ -518,8 +543,16 @@ function RoomLayout({
               className={immersive ? 'relative z-10 min-h-0 flex-1' : 'relative min-h-0 flex-1 p-1.5 sm:p-3'}
               onClick={immersive ? () => (controlsShown ? setControlsShown(false) : showControls()) : undefined}
             >
-              {immersive ? <ImmersiveStage controlsShown={shown} /> : <Stage />}
-              {!immersive && <FullscreenTip />}
+              {board ? (
+                <div className={`h-full ${immersive ? 'bg-slate-100 p-2 pt-16' : ''}`}>
+                  <Whiteboard notify={notify} />
+                </div>
+              ) : immersive ? (
+                <ImmersiveStage controlsShown={shown} />
+              ) : (
+                <Stage />
+              )}
+              {!immersive && !board && <FullscreenTip />}
               <HandsQueue notify={notify} top={immersive} />
               <Reactions />
               <ChatPopups
@@ -571,6 +604,23 @@ function RoomLayout({
                 <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
                   <FiUsers className="text-lg" aria-hidden />
                 </BarButton>
+                <div className="hidden sm:block">
+                  <BarButton label="Polls" active={panel === 'polls'} onClick={() => toggle('polls')} badge={staff ? 0 : polls.waiting}>
+                    <FiBarChart2 className="text-lg" aria-hidden />
+                  </BarButton>
+                </div>
+                <div className="hidden sm:block">
+                  <BarButton label="Q&A" active={panel === 'qa'} onClick={() => toggle('qa')} badge={staff ? qa.open : 0}>
+                    <FiHelpCircle className="text-lg" aria-hidden />
+                  </BarButton>
+                </div>
+                {staff && (
+                  <div className="hidden sm:block">
+                    <BarButton label="Board" active={board} onClick={() => void toggleBoard()}>
+                      <BsEasel className="text-lg" aria-hidden />
+                    </BarButton>
+                  </div>
+                )}
                 {marksAttendance && (
                   <div className="hidden sm:block">
                     <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
@@ -578,7 +628,16 @@ function RoomLayout({
                     </BarButton>
                   </div>
                 )}
-                <MoreMenu staff={marksAttendance} onAttendance={() => toggle('attendance')} />
+                <MoreMenu
+                  staff={marksAttendance}
+                  onAttendance={() => toggle('attendance')}
+                  extra={[
+                    { key: 'polls', label: 'Polls & quiz', icon: <FiBarChart2 />, badge: staff ? 0 : polls.waiting, onClick: () => toggle('polls') },
+                    { key: 'qa', label: 'Q&A', icon: <FiHelpCircle />, badge: staff ? qa.open : 0, onClick: () => toggle('qa') },
+                    ...(staff ? [{ key: 'board', label: board ? 'Close whiteboard' : 'Whiteboard', icon: <BsEasel />, badge: 0, onClick: () => void toggleBoard() }] : []),
+                  ]}
+                  badge={staff ? qa.open : polls.waiting}
+                />
                 <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
                   <MdCallEnd className="text-xl" aria-hidden />
                   <span className="nm-ctl-label">Leave</span>
@@ -587,6 +646,8 @@ function RoomLayout({
             </div>
           </div>
           {panel === 'chat' && <ChatPanel messages={chat.messages} send={chat.send} onClose={() => setPanel(null)} />}
+          {panel === 'polls' && <PollsPanel polls={polls.polls} reload={polls.reload} onClose={() => setPanel(null)} notify={notify} />}
+          {panel === 'qa' && <QaPanel questions={qa.questions} reload={qa.reload} onClose={() => setPanel(null)} notify={notify} />}
           {panel === 'attendance' && marksAttendance && (
             <PanelShell title="Attendance" onClose={() => setPanel(null)}>
               <div className="flex-1 overflow-y-auto px-4 py-3">
@@ -615,6 +676,7 @@ function RoomLayout({
             </div>
           ))}
         </div>
+       </AnnotationProvider>
       </PipProvider>
     </PinProvider>
   );
@@ -1101,8 +1163,16 @@ function HandButton({ notify }: { notify: (t: string) => void }) {
   );
 }
 
-/** Phones: reactions, attendance and switching camera live here. */
-function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () => void }) {
+interface MoreItem {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  badge: number;
+  onClick: () => void;
+}
+
+/** Phones: reactions, polls, Q&A, whiteboard, attendance and switching camera live here. */
+function MoreMenu({ staff, onAttendance, extra, badge }: { staff: boolean; onAttendance: () => void; extra: MoreItem[]; badge: number }) {
   const [open, setOpen] = useState(false);
   const react = useReact();
   const { localParticipant, isCameraEnabled } = useLocalParticipant();
@@ -1131,7 +1201,7 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
 
   return (
     <div className="relative sm:hidden">
-      <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open} badge={badge}>
         <FiMoreHorizontal className="text-xl" aria-hidden />
       </BarButton>
       {open && (
@@ -1154,6 +1224,23 @@ function MoreMenu({ staff, onAttendance }: { staff: boolean; onAttendance: () =>
                 </button>
               ))}
             </div>
+            {extra.map((x) => (
+              <button
+                key={x.key}
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  x.onClick();
+                }}
+                className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-slate-50"
+              >
+                <span className="text-lg text-slate-500" aria-hidden>
+                  {x.icon}
+                </span>
+                <span className="flex-1">{x.label}</span>
+                {x.badge > 0 && <span className="min-w-5 rounded-full bg-amber-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">{x.badge}</span>}
+              </button>
+            ))}
             {isCameraEnabled && cams > 1 && (
               <button role="menuitem" onClick={flip} className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-slate-50">
                 <MdOutlineCameraswitch className="text-lg text-slate-500" aria-hidden /> Switch camera
