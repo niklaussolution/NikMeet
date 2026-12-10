@@ -87,7 +87,8 @@ export default function JoinPage() {
   const { code } = useParams<{ code: string }>();
   const [info, setInfo] = useState<Resolved | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  const [devices, setDevices] = useState<DeviceChoices>({ micOn: true, camOn: true });
+  // Participants start with mic and camera off; they turn them on themselves (preview or in the meeting).
+  const [devices, setDevices] = useState<DeviceChoices>({ micOn: false, camOn: false });
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
