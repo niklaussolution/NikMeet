@@ -400,10 +400,13 @@ function RoomLayout({
     setPopups((l) => l.filter((p) => p.id !== id));
   }, []);
 
-  // Messages from the host or a co-host pop up for everyone else while chat is closed.
+  const staffRef = useRef(staff);
+  staffRef.current = staff;
+  // While chat is closed, messages pop up: the host and co-hosts see everyone's,
+  // participants see the ones from the host or a co-host.
   const onIncoming = useCallback((m: ChatMessage) => {
     if (panelRef.current === 'chat') return;
-    if (m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
+    if (!staffRef.current && m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
     // Only the newest message is shown; an older one stays only while someone is replying to it.
     setPopups((list) => [
       ...list.filter((p) => p.id !== m.id && p.id === replyingRef.current),
