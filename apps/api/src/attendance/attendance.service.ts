@@ -23,7 +23,10 @@ export interface Evidence {
 }
 
 export interface AttendanceRow {
+  /** For a guest (not on the list) the id is their attendee id; marking uses it the same way. */
   participant: { id: string; name: string; email: string };
+  /** Joined without being on the meeting's list. */
+  guest: boolean;
   status: AttendanceStatus;
   remarks: string | null;
   markedByName: string | null;
@@ -39,7 +42,8 @@ const APP_TZ = process.env.APP_TIMEZONE ?? 'Asia/Kolkata';
 const HELD: MeetingStatus[] = [MeetingStatus.LIVE, MeetingStatus.ENDED];
 
 /**
- * Attendance for LISTED people only (a meeting's expected list). It is marked
+ * Attendance for a meeting's expected list, plus guests who joined without
+ * being on it (kept against their attendee row). It is marked
  * by the host or a co-host, never automatically; join data is shown as
  * evidence. Every change is kept in AttendanceAudit.
  */
@@ -72,8 +76,18 @@ export class AttendanceService {
           },
         },
         attendees: {
-          where: { participantId: { not: null }, type: AttendeeType.LISTED },
+          where: {
+            OR: [
+              { participantId: { not: null }, type: AttendeeType.LISTED },
+              // Guests count once they have actually been in the meeting.
+              { type: AttendeeType.UNLISTED, OR: [{ firstJoinedAt: { not: null } }, { attendance: { isNot: null } }] },
+            ],
+          },
           select: {
+            id: true,
+            type: true,
+            email: true,
+            displayName: true,
             participantId: true,
             connectionState: true,
             firstJoinedAt: true,
@@ -89,20 +103,26 @@ export class AttendanceService {
     // The register: everyone expected, plus anyone already marked (e.g. later removed from the list).
     const people = new Map<string, { id: string; name: string; email: string }>();
     for (const i of m.invitees) people.set(i.participant.id, i.participant);
-    for (const a of m.attendance) people.set(a.participant.id, a.participant);
+    for (const a of m.attendance) if (a.participant) people.set(a.participant.id, a.participant);
+    // Guests: keyed by their attendee id.
+    const guests = new Map<string, { id: string; name: string; email: string }>();
+    for (const a of m.attendees) if (a.type === AttendeeType.UNLISTED) guests.set(a.id, { id: a.id, name: a.displayName, email: a.email });
 
-    const marks = new Map(m.attendance.map((a) => [a.participantId, a]));
-    const joins = new Map(m.attendees.map((a) => [a.participantId!, a]));
+    const marks = new Map(m.attendance.map((a) => [(a.participantId ?? a.attendeeId)!, a]));
+    const joins = new Map(m.attendees.map((a) => [a.type === AttendeeType.UNLISTED ? a.id : a.participantId!, a]));
     const until = m.endedAt ?? new Date();
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-    const rows: AttendanceRow[] = [...people.values()]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((p) => {
+    const rows: AttendanceRow[] = [
+      ...[...people.values()].sort(byName).map((p) => ({ p, guest: false })),
+      ...[...guests.values()].sort(byName).map((p) => ({ p, guest: true })),
+    ].map(({ p, guest }) => {
         const a = marks.get(p.id);
         const j = joins.get(p.id);
         const ms = (j?.sessions ?? []).reduce((sum, s) => sum + Math.max(0, (s.leftAt ?? until).getTime() - s.joinedAt.getTime()), 0);
         return {
           participant: p,
+          guest,
           status: a?.status ?? AttendanceStatus.UNMARKED,
           remarks: a?.remarks ?? null,
           markedByName: a?.markedByName ?? null,
@@ -173,12 +193,17 @@ export class AttendanceService {
     const ids = [...new Set(changes.map((c) => c.participantId))];
     if (ids.length !== changes.length) throw new BadRequestException('Each person may appear only once.');
     const listed = new Set(m.invitees.map((i) => i.participantId));
-    const existing = await this.prisma.attendance.findMany({
-      where: { meetingId, participantId: { in: ids } },
+    const guestRows = await this.prisma.meetingAttendee.findMany({
+      where: { meetingId, id: { in: ids }, type: AttendeeType.UNLISTED },
+      select: { id: true },
     });
-    const byPerson = new Map(existing.map((a) => [a.participantId, a]));
-    const notOnList = ids.filter((id) => !listed.has(id) && !byPerson.has(id));
-    if (notOnList.length) throw new BadRequestException('Attendance can only be marked for people on this meeting’s list.');
+    const guests = new Set(guestRows.map((g) => g.id));
+    const existing = await this.prisma.attendance.findMany({
+      where: { meetingId, OR: [{ participantId: { in: ids } }, { attendeeId: { in: ids } }] },
+    });
+    const byPerson = new Map(existing.map((a) => [(a.participantId ?? a.attendeeId)!, a]));
+    const unknown = ids.filter((id) => !listed.has(id) && !guests.has(id) && !byPerson.has(id));
+    if (unknown.length) throw new BadRequestException('Attendance can only be marked for people on this meeting’s list or who joined it.');
 
     const after = m.status === MeetingStatus.ENDED;
     const actorType = member.role === 'HOST' ? ActorType.HOST : ActorType.COHOST;
@@ -196,16 +221,18 @@ export class AttendanceService {
           const kept = prev?.status === AttendanceStatus.CUSTOM && c.status !== 'CUSTOM' ? null : (prev?.remarks ?? null);
           const remarks = c.remarks === undefined ? kept : c.remarks.trim() || null;
           if (oldStatus === c.status && remarks === (prev?.remarks ?? null)) continue; // nothing to change
-          const row = await tx.attendance.upsert({
-            where: {
-              meetingId_participantId: {
-                meetingId,
-                participantId: c.participantId,
-              },
-            },
-            create: { meetingId, participantId: c.participantId },
-            update: {},
-          });
+          const isGuest = guests.has(c.participantId) || (!!prev && prev.attendeeId === c.participantId);
+          const row = isGuest
+            ? await tx.attendance.upsert({
+                where: { attendeeId: c.participantId },
+                create: { meetingId, attendeeId: c.participantId },
+                update: {},
+              })
+            : await tx.attendance.upsert({
+                where: { meetingId_participantId: { meetingId, participantId: c.participantId } },
+                create: { meetingId, participantId: c.participantId },
+                update: {},
+              });
           await tx.attendance.update({
             where: { id: row.id },
             data: {
@@ -246,8 +273,9 @@ export class AttendanceService {
   }
 
   async history(meetingId: string, participantId: string) {
-    const a = await this.prisma.attendance.findUnique({
-      where: { meetingId_participantId: { meetingId, participantId } },
+    // A listed person's id, or a guest's attendee id.
+    const a = await this.prisma.attendance.findFirst({
+      where: { meetingId, OR: [{ participantId }, { attendeeId: participantId }] },
       include: { history: { orderBy: { changedAt: 'desc' } } },
     });
     return (a?.history ?? []).map((h) => ({
@@ -315,6 +343,7 @@ export class AttendanceService {
         summary: r.summary,
         rows: r.rows.map((row) => ({
           participant: row.participant,
+          guest: row.guest,
           status: row.status,
           remarks: row.remarks,
           firstJoinedAt: row.evidence.firstJoinedAt,
@@ -361,10 +390,10 @@ export class AttendanceService {
         status: true,
         scheduledStart: true,
         invitees: { select: { participantId: true } },
-        attendance: { select: { participantId: true, status: true } },
+        attendance: { select: { participantId: true, attendeeId: true, status: true } },
         attendees: {
-          where: { type: AttendeeType.LISTED },
-          select: { participantId: true, firstJoinedAt: true },
+          where: { type: { in: [AttendeeType.LISTED, AttendeeType.UNLISTED] } },
+          select: { id: true, type: true, email: true, displayName: true, participantId: true, firstJoinedAt: true },
         },
       },
     });
@@ -372,7 +401,7 @@ export class AttendanceService {
     const people = new Map<string, { id: string; name: string; email: string; isActive: boolean }>();
     for (const i of s.invitees) people.set(i.participant.id, i.participant);
     const missing = new Set<string>();
-    for (const ses of sessions) for (const a of ses.attendance) if (!people.has(a.participantId)) missing.add(a.participantId);
+    for (const ses of sessions) for (const a of ses.attendance) if (a.participantId && !people.has(a.participantId)) missing.add(a.participantId);
     if (missing.size) {
       const extra = await this.prisma.participant.findMany({
         where: { id: { in: [...missing] } },
@@ -397,6 +426,7 @@ export class AttendanceService {
         const custom = cells.filter((c) => c === 'CUSTOM').length;
         return {
           participant: p,
+          guest: false,
           cells,
           joined,
           totals: {
@@ -409,6 +439,37 @@ export class AttendanceService {
           },
         };
       });
+
+    // Guests (joined without being on the list), one row per email across sessions.
+    const guestList = new Map<string, { id: string; name: string; email: string; isActive: boolean }>();
+    for (const ses of sessions)
+      for (const a of ses.attendees)
+        if (a.type === AttendeeType.UNLISTED && (a.firstJoinedAt || ses.attendance.some((x) => x.attendeeId === a.id)) && !guestList.has(a.email))
+          guestList.set(a.email, { id: `guest:${a.email}`, name: a.displayName, email: a.email, isActive: true });
+    const guestRows = [...guestList.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((g) => {
+        const cells: Cell[] = sessions.map((ses) => {
+          const a = ses.attendees.find((x) => x.type === AttendeeType.UNLISTED && x.email === g.email);
+          if (!a) return null;
+          const mark = ses.attendance.find((x) => x.attendeeId === a.id);
+          if (mark) return mark.status;
+          return a.firstJoinedAt ? 'UNMARKED' : null;
+        });
+        const joined = sessions.map((ses) => ses.attendees.some((x) => x.type === AttendeeType.UNLISTED && x.email === g.email && !!x.firstJoinedAt));
+        const expected = cells.filter((c) => c !== null).length;
+        const present = cells.filter((c) => c === 'PRESENT').length;
+        const absent = cells.filter((c) => c === 'ABSENT').length;
+        const custom = cells.filter((c) => c === 'CUSTOM').length;
+        return {
+          participant: g,
+          guest: true,
+          cells,
+          joined,
+          totals: { expected, present, absent, custom, unmarked: expected - present - absent - custom, percent: expected ? Math.round((present / expected) * 100) : null },
+        };
+      });
+    students.push(...guestRows);
 
     return {
       series: { id: s.id, title: s.title, timezone: s.timezone },
@@ -426,10 +487,11 @@ export class AttendanceService {
   async meetingCsv(meetingId: string): Promise<{ filename: string; csv: string }> {
     const d = await this.forMeeting(meetingId, null);
     const lines = [
-      ['Name', 'Email', 'Status', 'Joined', 'First joined', 'Minutes online', 'Reconnects', 'Marked by', 'Marked at', 'Changed after meeting', 'Remarks'],
+      ['Name', 'Email', 'On the list', 'Status', 'Joined', 'First joined', 'Minutes online', 'Reconnects', 'Marked by', 'Marked at', 'Changed after meeting', 'Remarks'],
       ...d.rows.map((r) => [
         r.participant.name,
         r.participant.email,
+        r.guest ? 'No (guest)' : 'Yes',
         r.status === 'CUSTOM' ? (r.remarks ?? 'Custom') : label(r.status),
         r.evidence.joined ? 'Yes' : 'No',
         r.evidence.firstJoinedAt ? dateTimeInZone(new Date(r.evidence.firstJoinedAt), APP_TZ) : '',
@@ -452,10 +514,11 @@ export class AttendanceService {
     const d = await this.forSeries(seriesId, range);
     const dates = d.sessions.map((s) => dayInZone(s.scheduledStart!, d.series.timezone));
     const lines = [
-      ['Name', 'Email', ...dates, 'Present', 'Absent', 'Unmarked', 'Attendance %'],
+      ['Name', 'Email', 'On the list', ...dates, 'Present', 'Absent', 'Unmarked', 'Attendance %'],
       ...d.students.map((st) => [
         st.participant.name,
         st.participant.email,
+        st.guest ? 'No (guest)' : 'Yes',
         ...st.cells.map((c) => (c === null ? 'n/a' : c === 'PRESENT' ? 'P' : c === 'ABSENT' ? 'A' : c === 'CUSTOM' ? 'C' : '')),
         String(st.totals.present),
         String(st.totals.absent),

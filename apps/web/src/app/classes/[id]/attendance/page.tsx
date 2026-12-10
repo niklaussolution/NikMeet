@@ -14,6 +14,7 @@ interface Register {
   sessions: { id: string; status: 'LIVE' | 'ENDED'; scheduledStart: string }[];
   students: {
     participant: { id: string; name: string; email: string; isActive: boolean };
+    guest?: boolean;
     cells: Cell[];
     joined: boolean[];
     totals: {
@@ -140,7 +141,10 @@ function RegisterView() {
                 return (
                   <tr key={st.participant.id} className="hover:bg-slate-50">
                     <th scope="row" className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-2 text-left font-normal">
-                      <div className="font-medium">{st.participant.name}</div>
+                      <div className="font-medium">
+                        {st.participant.name}
+                        {st.guest && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title="Joined without being on the list">Guest</span>}
+                      </div>
                       <div className="text-xs text-slate-500">
                         {st.participant.email}
                         {!st.participant.isActive && ' · inactive'}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { FiCheck, FiDownload, FiEdit2, FiEye, FiEyeOff, FiPlay, FiPlus, FiSquare, FiTrash2, FiX } from 'react-icons/fi';
+import { FiChevronDown, FiCheck, FiDownload, FiEdit2, FiEye, FiEyeOff, FiPlay, FiPlus, FiSquare, FiTrash2, FiX } from 'react-icons/fi';
 
 /** Calls /meetings/:id/... (host cookie on the meeting page, join session in the room). */
 export type Call = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -22,6 +22,16 @@ export interface Poll {
   correct: number[] | null;
   results: { counts: number[]; total: number } | null;
   myChoices: number[] | null;
+  /** Host/co-hosts only: who answered what. */
+  responses?: PollResponse[] | null;
+}
+
+export interface PollResponse {
+  name: string;
+  email: string;
+  choices: number[];
+  right: boolean | null;
+  answeredAt: string;
 }
 
 export const KIND_LABEL: Record<PollKind, string> = {
@@ -184,7 +194,7 @@ export function PollResults({ poll, highlight }: { poll: Poll; highlight?: numbe
  * close, show results to participants, edit and delete. `live`: inside the
  * meeting (starting needs a live meeting).
  */
-export function StaffPollCard({ poll, call, live, onChanged, onError }: { poll: Poll; call: Call; live: boolean; onChanged: () => void; onError: (m: string) => void }) {
+export function StaffPollCard({ poll, call, live, over, onChanged, onError }: { poll: Poll; call: Call; live: boolean; over?: boolean; onChanged: () => void; onError: (m: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const st = STATUS[poll.status];
@@ -226,8 +236,9 @@ export function StaffPollCard({ poll, call, live, onChanged, onError }: { poll: 
         {KIND_LABEL[poll.kind]} · {poll.isQuiz ? 'Quiz' : 'Poll'} · {answered} answered
       </p>
       <PollResults poll={poll} />
+      {poll.responses && poll.responses.length > 0 && <Responses poll={poll} responses={poll.responses} />}
       <div className="mt-2 flex flex-wrap items-center gap-1">
-        {poll.status !== 'OPEN' ? (
+        {over ? null : poll.status !== 'OPEN' ? (
           <button
             className={`${small} bg-emerald-600 text-white hover:bg-emerald-700`}
             disabled={busy || !live}
@@ -252,7 +263,7 @@ export function StaffPollCard({ poll, call, live, onChanged, onError }: { poll: 
           </button>
         )}
         <span className="flex-1" />
-        {answered === 0 && (
+        {answered === 0 && !over && (
           <button className={`${small} text-slate-600 hover:bg-slate-100`} disabled={busy} onClick={() => setEditing(true)} aria-label="Edit">
             <FiEdit2 aria-hidden />
           </button>
@@ -270,6 +281,45 @@ export function StaffPollCard({ poll, call, live, onChanged, onError }: { poll: 
   );
 }
 
+/** Who answered, with name, email and what they picked (right or wrong for quiz questions). */
+function Responses({ poll, responses }: { poll: Poll; responses: PollResponse[] }) {
+  const [open, setOpen] = useState(false);
+  const right = responses.filter((r) => r.right).length;
+  return (
+    <div className="mt-2 rounded-lg bg-slate-50 ring-1 ring-slate-200">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700"
+      >
+        <span className="flex-1">
+          Who answered ({responses.length}){poll.isQuiz && <span className="ml-1 font-normal text-slate-500">· {right} right</span>}
+        </span>
+        <FiChevronDown className={`transition ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      {open && (
+        <ul className="max-h-72 divide-y divide-slate-200 overflow-y-auto border-t border-slate-200">
+          {responses.map((r) => (
+            <li key={r.email} className="flex items-start gap-2 px-3 py-2 text-xs">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-ink">{r.name}</span>
+                <span className="block truncate text-slate-500">{r.email}</span>
+              </span>
+              <span className="min-w-0 max-w-[50%] text-right">
+                <span className="block break-words text-slate-700">{r.choices.map((c) => poll.options[c] ?? '?').join(', ')}</span>
+                {r.right !== null && (
+                  <span className={`font-semibold ${r.right ? 'text-emerald-700' : 'text-red-600'}`}>{r.right ? 'Right' : 'Wrong'}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Downloads everyone's answers and quiz scores as a CSV file. */
 export async function exportScores(call: Call) {
   const r = await call<{ filename: string; csv: string }>('/polls/export');
@@ -282,14 +332,14 @@ export async function exportScores(call: Call) {
 }
 
 /** The host's list: add questions, see results, export scores. */
-export function StaffPolls({ call, polls, live, reload, onError }: { call: Call; polls: Poll[] | null; live: boolean; reload: () => void; onError: (m: string) => void }) {
+export function StaffPolls({ call, polls, live, over, reload, onError }: { call: Call; polls: Poll[] | null; live: boolean; over?: boolean; reload: () => void; onError: (m: string) => void }) {
   const [adding, setAdding] = useState(false);
   const [exporting, setExporting] = useState(false);
   const anyAnswers = polls?.some((p) => (p.results?.total ?? 0) > 0);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {!adding && (
+        {!adding && !over && (
           <button
             onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700"
@@ -331,7 +381,7 @@ export function StaffPolls({ call, polls, live, reload, onError }: { call: Call;
       ) : polls.length === 0 && !adding ? (
         <p className="text-sm text-slate-500">No questions yet. Add polls or quiz questions{live ? '' : ' now, then start them during the meeting'}.</p>
       ) : (
-        polls.map((p) => <StaffPollCard key={p.id} poll={p} call={call} live={live} onChanged={reload} onError={onError} />)
+        polls.map((p) => <StaffPollCard key={p.id} poll={p} call={call} live={live} over={over} onChanged={reload} onError={onError} />)
       )}
     </div>
   );

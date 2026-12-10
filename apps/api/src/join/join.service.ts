@@ -61,12 +61,14 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
   async requestJoin(code: string, dto: { name?: string; email?: string; googleCredential?: string }) {
     let typedEmail = dto.email ?? '';
     let typedName = dto.name ?? '';
+    let avatarUrl: string | null = null;
     if (this.google.enabled) {
       // The email always comes from the Google account the person picked, never from typing.
       if (!dto.googleCredential) throw new BadRequestException('Continue with Google to choose your email.');
       const g = await this.google.verify(dto.googleCredential);
       typedEmail = g.email;
       typedName = typedName.trim() || g.name;
+      avatarUrl = g.picture;
     }
     const email = normalizeEmail(typedEmail);
     const name = normalizeName(typedName);
@@ -110,6 +112,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
             admission: meeting.waitingRoomEnabled ? AdmissionStatus.WAITING : AdmissionStatus.ADMITTED,
             connectionState: ConnectionState.WAITING,
             livekitIdentity: `p_${id}`,
+            avatarUrl,
           },
         });
       } catch (e) {
@@ -131,6 +134,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
           admission: meeting.waitingRoomEnabled ? AdmissionStatus.WAITING : AdmissionStatus.ADMITTED,
           role: AttendeeRole.PARTICIPANT,
           displayName: attendee.type === AttendeeType.UNLISTED ? name : attendee.displayName,
+          ...(avatarUrl ? { avatarUrl } : {}),
         },
       });
       // If that email is connected right now, its badge/controls must drop too.
@@ -193,7 +197,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async issueMediaToken(
-    a: { id: string; displayName: string; livekitIdentity: string; role: AttendeeRole; type: AttendeeType },
+    a: { id: string; displayName: string; livekitIdentity: string; role: AttendeeRole; type: AttendeeType; avatarUrl?: string | null },
     meeting: { id: string; title: string; roomName: string; screenShareEnabled: boolean; chatEnabled: boolean },
   ) {
     const seat = await this.capacity.reserve(meeting.id, a.livekitIdentity);
@@ -206,10 +210,8 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
       isHost,
       allowScreenShare: meeting.screenShareEnabled,
       metadata: { attendeeId: a.id, role: a.role, type: a.type },
-      attributes: { role: a.role, type: a.type, attendeeId: a.id },
+      attributes: { role: a.role, type: a.type, attendeeId: a.id, ...(a.avatarUrl ? { avatar: a.avatarUrl } : {}) },
     });
-    // Attendance is only for people on the meeting's list; without a list (general meetings) there is none.
-    const listed = await this.prisma.meetingInvitee.count({ where: { meetingId: meeting.id } });
     return {
       serverUrl: this.livekit.publicUrl,
       token,
@@ -219,7 +221,8 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
         title: meeting.title,
         chatEnabled: meeting.chatEnabled,
         screenShareEnabled: meeting.screenShareEnabled,
-        hasAttendance: listed > 0,
+        // Everyone who joins can be marked, listed or not.
+        hasAttendance: true,
       },
       role: a.role,
     };
@@ -311,6 +314,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
             reconnectCount: true,
             participantId: true,
             livekitIdentity: true,
+            avatarUrl: true,
             createdAt: true,
           },
         },

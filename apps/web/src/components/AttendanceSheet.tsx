@@ -8,6 +8,8 @@ export type AttStatus = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
 
 export interface AttendanceRow {
   participant: { id: string; name: string; email: string };
+  /** Joined without being on the list. */
+  guest?: boolean;
   status: AttStatus;
   remarks: string | null;
   markedByName: string | null;
@@ -157,6 +159,7 @@ export function AttendanceSheet({ call, pollMs, compact = false }: { call: Call;
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{r.participant.name}</span>
+                    {r.guest && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800" title="Joined without being on the list">Guest</span>}
                     {r.status === 'CUSTOM' && r.remarks && (
                       <span className="truncate rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">{r.remarks}</span>
                     )}

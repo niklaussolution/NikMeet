@@ -28,6 +28,8 @@ export interface PollView {
   /** Host/co-hosts always; participants when shown or closed. */
   results: { counts: number[]; total: number } | null;
   myChoices: number[] | null;
+  /** Host/co-hosts only: each person's answer, with their name and email. */
+  responses: { name: string; email: string; choices: number[]; right: boolean | null; answeredAt: string }[] | null;
 }
 
 export interface QuestionView {
@@ -92,7 +94,12 @@ export class ClassroomService {
     const polls = await this.prisma.poll.findMany({
       where: { meetingId: member.meetingId, ...(staff ? {} : { status: { not: PollStatus.DRAFT } }) },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      include: { answers: { select: { attendeeId: true, choices: true } } },
+      include: {
+        answers: {
+          select: { attendeeId: true, choices: true, answeredAt: true, attendee: { select: { displayName: true, email: true } } },
+          orderBy: { answeredAt: 'asc' },
+        },
+      },
     });
     return polls.map((p) => {
       const closed = p.status === PollStatus.CLOSED;
@@ -112,6 +119,16 @@ export class ClassroomService {
         correct: staff || closed ? p.correct : null,
         results: staff || closed || p.showResults ? { counts, total: p.answers.length } : null,
         myChoices: mine?.choices ?? null,
+        // Who answered what: only for the host and co-hosts.
+        responses: staff
+          ? p.answers.map((a) => ({
+              name: a.attendee.displayName,
+              email: a.attendee.email,
+              choices: a.choices,
+              right: p.correct.length ? same([...a.choices].sort((x, y) => x - y), p.correct) : null,
+              answeredAt: a.answeredAt.toISOString(),
+            }))
+          : null,
       };
     });
   }
@@ -202,7 +219,6 @@ export class ClassroomService {
       select: { id: true, displayName: true, email: true },
     });
     const quiz = polls.filter((p) => p.correct.length > 0);
-    const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
     const header = ['Name', 'Email', ...polls.map((p, i) => `Q${i + 1}: ${p.question}`), 'Score', 'Out of', 'Percent'];
     const rows = people.map((a) => {
       let score = 0;
@@ -322,6 +338,11 @@ export class ClassroomService {
     await auditMeeting(this.prisma, member, 'meeting.board', m.id, state);
     return state;
   }
+}
+
+/** Same answers (both lists sorted ascending). */
+function same(a: number[], b: number[]) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 function csvCell(v: string) {

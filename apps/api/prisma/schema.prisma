@@ -201,7 +201,7 @@ model MeetingInvitee {
 enum AttendeeType {
   HOST
   LISTED   // on this meeting's expected roster -> has attendance
-  UNLISTED // "Unlisted guest" -> no attendance
+  UNLISTED // "Unlisted guest" -> attendance too, kept on the attendee
 }
 
 enum AttendeeRole {
@@ -239,6 +239,8 @@ model MeetingAttendee {
   connectionState ConnectionState @default(WAITING)
   /// Stable LiveKit identity for this attendee in this meeting
   livekitIdentity String          @unique
+  /// Profile photo from the Google account they joined with.
+  avatarUrl       String?
   firstJoinedAt   DateTime?
   lastLeftAt      DateTime?
   reconnectCount  Int             @default(0)
@@ -253,6 +255,7 @@ model MeetingAttendee {
   pollAnswers PollAnswer[]
   questions   Question[]
   votes       QuestionVote[]
+  attendance  Attendance?
 
   @@unique([meetingId, email])
   @@index([meetingId, admission])
@@ -290,7 +293,10 @@ enum ActorType {
 model Attendance {
   id            String           @id @default(uuid()) @db.Uuid
   meetingId     String           @db.Uuid
-  participantId String           @db.Uuid
+  /// Someone on the meeting's list...
+  participantId String?          @db.Uuid
+  /// ...or a guest who joined without being on it (one of the two is set).
+  attendeeId    String?          @unique @db.Uuid
   status        AttendanceStatus @default(UNMARKED)
   remarks       String?
   markedByType  ActorType?
@@ -302,7 +308,8 @@ model Attendance {
   updatedAt     DateTime         @updatedAt
 
   meeting     Meeting           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
-  participant Participant       @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  participant Participant?      @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  attendee    MeetingAttendee?  @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
   history     AttendanceAudit[]
 
   @@unique([meetingId, participantId])

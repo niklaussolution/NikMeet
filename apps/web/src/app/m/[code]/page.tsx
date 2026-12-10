@@ -307,7 +307,7 @@ export default function JoinPage() {
 
         {showLobby && m && (
           <div className="grid items-start gap-4 sm:gap-6 md:grid-cols-[1.4fr_1fr]">
-            <DevicePreview value={devices} onChange={setDevices} name={name} media={local.media} error={local.error} starting={local.starting} />
+            <DevicePreview value={devices} onChange={setDevices} name={name} photo={googleAcc?.picture} media={local.media} error={local.error} starting={local.starting} />
             <Card>
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{m.kind === 'CLASS' ? 'Class' : 'Meeting'}</p>
               <h1 className="mt-1 text-xl font-semibold">{m.title}</h1>

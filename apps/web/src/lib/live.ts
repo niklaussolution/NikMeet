@@ -32,6 +32,8 @@ export interface RosterAttendee {
   reconnectCount: number;
   participantId: string | null;
   livekitIdentity: string;
+  /** Google profile photo, when they joined with Google. */
+  avatarUrl?: string | null;
   createdAt: string;
 }
 

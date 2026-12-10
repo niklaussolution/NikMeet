@@ -26,6 +26,7 @@ interface PastSession {
   summary: { total: number; present: number; absent: number; custom?: number; unmarked: number } | null;
   rows: {
     participant: { id: string; name: string; email: string };
+    guest?: boolean;
     status: Status;
     remarks?: string | null;
     firstJoinedAt: string | null;
@@ -155,7 +156,10 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
                           {rows.map((r) => (
                             <tr key={r.participant.id} className="border-t border-slate-100">
                               <td className="py-2 pr-3">
-                                <div className="font-medium">{r.participant.name}</div>
+                                <div className="font-medium">
+                                  {r.participant.name}
+                                  {r.guest && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title="Joined without being on the list">Guest</span>}
+                                </div>
                                 <div className="text-xs text-slate-500">{r.participant.email}</div>
                               </td>
                               <td className="py-2 pr-3">

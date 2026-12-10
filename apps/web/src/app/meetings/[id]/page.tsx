@@ -217,8 +217,8 @@ function MeetingView() {
 
       {m.description && <p className="mt-6 whitespace-pre-line text-slate-700">{m.description}</p>}
 
-      {/* General meetings without a list (e.g. a trainer's) keep no attendance. */}
-      {(m.status === 'LIVE' || m.status === 'ENDED') && !(m.kind === 'GENERAL' && m.invitees.length === 0) && (
+      {/* Everyone on the list, plus guests who joined without being on it. */}
+      {(m.status === 'LIVE' || m.status === 'ENDED') && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -269,14 +269,14 @@ function MeetingPolls({ call, live, ended }: { call: Call; live: boolean; ended:
       <h2 className="font-semibold">Polls &amp; quiz</h2>
       <p className="mb-3 mt-0.5 text-sm text-slate-500">
         {ended
-          ? 'Questions from this meeting with everyone’s answers. Export the scores as a spreadsheet.'
+          ? 'Questions from this meeting: open “Who answered” to see each student’s name, email and answer. Export the scores as a spreadsheet.'
           : 'Prepare questions now. In the meeting, open Polls and press Start on each one; students answer live.'}
       </p>
       {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
       {ended && polls && polls.length === 0 ? (
         <p className="text-sm text-slate-500">No questions were asked in this meeting.</p>
       ) : (
-        <StaffPolls call={call} polls={polls} live={live} reload={load} onError={setError} />
+        <StaffPolls call={call} polls={polls} live={live} over={ended} reload={load} onError={setError} />
       )}
     </section>
   );

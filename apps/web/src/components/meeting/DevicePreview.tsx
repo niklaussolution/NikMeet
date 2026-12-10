@@ -17,6 +17,7 @@ export function DevicePreview({
   error,
   starting,
   name,
+  photo,
 }: {
   value: DeviceChoices;
   onChange: (v: DeviceChoices) => void;
@@ -24,6 +25,8 @@ export function DevicePreview({
   error: string | null;
   starting: { audio: boolean; video: boolean };
   name?: string;
+  /** Google profile photo, shown while the camera is off. */
+  photo?: string;
 }) {
   const videoEl = useRef<HTMLVideoElement>(null);
   const video = media.video;
@@ -51,8 +54,12 @@ export function DevicePreview({
           <video ref={videoEl} className="h-full w-full -scale-x-100 object-cover" muted playsInline autoPlay />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-brand-600 text-2xl font-semibold text-white">
+            <div className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-brand-600 text-2xl font-semibold text-white">
               {initials || '🙂'}
+              {photo && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photo} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
+              )}
             </div>
             {value.camOn && starting.video && <p className="text-sm text-slate-300">Starting camera…</p>}
           </div>

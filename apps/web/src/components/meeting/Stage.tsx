@@ -212,7 +212,7 @@ export function Tile() {
     <div ref={setBox} className="nm-tile" style={{ position: 'relative', height: '100%', width: '100%', containerType: 'size' }}>
       <ParticipantTile style={{ height: '100%' }} />
       {isScreen && id && <AnnotationLayer sharer={id} container={box} compact={(box?.clientWidth ?? 0) < 360} />}
-      {participant && <Avatar name={participant.name || participant.identity} seed={participant.identity} />}
+      {participant && <Avatar name={participant.name || participant.identity} seed={participant.identity} photo={attributes?.avatar} />}
       <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
         {attributes?.hand && (
           <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-sm" title="Hand raised">
@@ -245,7 +245,7 @@ const AVATAR_COLOURS = [
 ];
 
 function initials(name: string) {
-  const parts = name.trim().split(/s+/).filter(Boolean);
+  const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return '?';
   return ((parts[0][0] ?? '') + (parts.length > 1 ? (parts[parts.length - 1][0] ?? '') : '')).toUpperCase();
 }
@@ -254,7 +254,8 @@ function initials(name: string) {
  * Shown when the camera is off (CSS shows it only then): a coloured circle
  * with the person's initials, with rings rippling out while they talk.
  */
-function Avatar({ name, seed }: { name: string; seed: string }) {
+function Avatar({ name, seed, photo }: { name: string; seed: string; photo?: string }) {
+  const [broken, setBroken] = useState(false);
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const colour = AVATAR_COLOURS[h % AVATAR_COLOURS.length];
@@ -265,6 +266,16 @@ function Avatar({ name, seed }: { name: string; seed: string }) {
         style={{ width: 'min(38cqmin, 128px)', height: 'min(38cqmin, 128px)', fontSize: 'min(14cqmin, 46px)' }}
       >
         {initials(name)}
+        {/* Their Google profile photo, over the initials (which stay if it fails to load). */}
+        {photo && !broken && (
+          <img
+            src={photo}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setBroken(true)}
+            className="absolute inset-0 h-full w-full rounded-full object-cover"
+          />
+        )}
       </div>
     </div>
   );
