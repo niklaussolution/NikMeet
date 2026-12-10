@@ -7,12 +7,13 @@ import { AttendeeGuard } from './attendee.guard';
 import { LivekitWebhookController, MeetingControlController, PublicJoinFlowController } from './join.controller';
 import { LiveService } from './live.service';
 import { MeetingAccessGuard } from './meeting-access.guard';
+import { GoogleSignin } from './google-signin';
 import { JoinService } from './join.service';
 
 @Module({
   imports: [AuthModule, MeetingsModule],
   controllers: [PublicJoinFlowController, MeetingControlController, LivekitWebhookController],
-  providers: [JoinService, LiveService, CapacityService, LivekitService, AttendeeGuard, MeetingAccessGuard],
+  providers: [GoogleSignin, JoinService, LiveService, CapacityService, LivekitService, AttendeeGuard, MeetingAccessGuard],
   exports: [JoinService, CapacityService, LivekitService],
 })
 export class JoinModule {}

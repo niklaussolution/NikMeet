@@ -1,14 +1,23 @@
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class JoinRequestDto {
+  /** With Google: optional, defaults to the Google account's name. */
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(80)
-  name: string;
+  name?: string;
 
+  /** Typed email; only used when Google sign-in is off. */
+  @IsOptional()
   @IsString()
   @MaxLength(254)
-  email: string;
+  email?: string;
+
+  /** ID token from Google's account chooser. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  googleCredential?: string;
 }
 
 export class AttendeeIdsDto {

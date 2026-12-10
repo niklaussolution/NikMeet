@@ -133,9 +133,11 @@ export class PublicJoinController {
   constructor(private readonly meetings: MeetingsService) {}
 
   @Get(':code')
-  resolve(@Param('code') code: string) {
+  async resolve(@Param('code') code: string) {
     const normalized = String(code).trim().toLowerCase();
     if (!JOIN_CODE_RE.test(normalized)) throw new BadRequestException('This meeting link is not valid.');
-    return this.meetings.resolveJoinCode(normalized);
+    const resolved = await this.meetings.resolveJoinCode(normalized);
+    // Public: lets the join page show Google's account chooser (null = type the email).
+    return { ...resolved, googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null };
   }
 }

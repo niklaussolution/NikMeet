@@ -9,6 +9,7 @@ import { Button, Field, inputClass } from '@/components/ui';
 import { DevicePreview } from '@/components/meeting/DevicePreview';
 import { MeetingRoom, type LeaveReason } from '@/components/meeting/MeetingRoom';
 import { useLocalMedia } from '@/components/meeting/useLocalMedia';
+import { GoogleAccountButton, type GoogleAccount } from '@/components/GoogleAccountButton';
 
 interface PublicMeeting {
   id: string;
@@ -25,6 +26,8 @@ interface Resolved {
   type: 'meeting' | 'series';
   meeting: PublicMeeting | null;
   series: { title: string; isActive: boolean; daysOfWeek: number[]; startTime: string; durationMinutes: number; timezone: string } | null;
+  /** Set when participants pick their email from Google's account chooser. */
+  googleClientId?: string | null;
 }
 
 type Phase =
@@ -93,6 +96,8 @@ export default function JoinPage() {
   const lastFullAttempt = useRef(0);
   const [recent, setRecent] = useState<RecentIdentity[]>([]);
   const [typing, setTyping] = useState(false);
+  const [googleAcc, setGoogleAcc] = useState<GoogleAccount | null>(null);
+  const googleId = info?.googleClientId ?? null;
 
   // Camera/mic preview before joining. Released when the room opens; the room opens them itself.
   const mediaActive = phase.kind === 'form' || phase.kind === 'waiting';
@@ -115,27 +120,24 @@ export default function JoinPage() {
   }, [code]);
 
   /** Tries to get a media token; returns true when the room is ready to open. */
-  const tryEnter = useCallback(
-    async (status: AttendeeStatus): Promise<void> => {
-      const token = tokenRef.current;
-      if (!token) return;
-      if (Date.now() - lastFullAttempt.current < RETRY_FULL_MS) return;
-      try {
-        const grant = await attendeeApi<MediaGrant>('/public/attendee/media-token', token, { method: 'POST' });
-        setPhase({ kind: 'room', grant });
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          lastFullAttempt.current = Date.now();
-          setPhase({ kind: 'waiting', status, notice: e.message });
-        } else if (e instanceof ApiError && e.status === 403) {
-          setPhase({ kind: 'after', reason: 'denied' });
-        } else {
-          setPhase({ kind: 'waiting', status, notice: e instanceof Error ? e.message : 'Could not join.' });
-        }
+  const tryEnter = useCallback(async (status: AttendeeStatus): Promise<void> => {
+    const token = tokenRef.current;
+    if (!token) return;
+    if (Date.now() - lastFullAttempt.current < RETRY_FULL_MS) return;
+    try {
+      const grant = await attendeeApi<MediaGrant>('/public/attendee/media-token', token, { method: 'POST' });
+      setPhase({ kind: 'room', grant });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        lastFullAttempt.current = Date.now();
+        setPhase({ kind: 'waiting', status, notice: e.message });
+      } else if (e instanceof ApiError && e.status === 403) {
+        setPhase({ kind: 'after', reason: 'denied' });
+      } else {
+        setPhase({ kind: 'waiting', status, notice: e instanceof Error ? e.message : 'Could not join.' });
       }
-    },
-    [],
-  );
+    }
+  }, []);
 
   /** Applies a status poll result. */
   const applyStatus = useCallback(
@@ -218,15 +220,23 @@ export default function JoinPage() {
     try {
       const r = await api<AttendeeStatus & { attendeeToken: string }>(`/public/join/${encodeURIComponent(code)}/request`, {
         method: 'POST',
-        body: JSON.stringify({ name: name.trim(), email: email.trim() }),
+        body: JSON.stringify(googleId ? { name: name.trim(), googleCredential: googleAcc?.credential } : { name: name.trim(), email: email.trim() }),
       });
       tokenRef.current = r.attendeeToken;
       sessionStorage.setItem(tokenKey(code), r.attendeeToken);
-      rememberIdentity({ name, email });
+      if (!googleId) rememberIdentity({ name, email });
       lastFullAttempt.current = 0;
       await applyStatus({ attendee: r.attendee, meeting: r.meeting });
     } catch (err) {
-      setFormError(err instanceof ApiError && err.status === 429 ? 'Too many attempts. Please wait a minute and try again.' : err instanceof Error ? err.message : 'Could not join.');
+      setFormError(
+        err instanceof ApiError && err.status === 429
+          ? 'Too many attempts. Please wait a minute and try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not join.',
+      );
+      // Google's sign-in expires after a while: let them pick the account again.
+      if (googleId && err instanceof Error && /Google/.test(err.message)) setGoogleAcc(null);
     } finally {
       setBusy(false);
     }
@@ -276,8 +286,16 @@ export default function JoinPage() {
           <span className="text-lg font-semibold">Niklaus Meet</span>
         </div>
 
-        {phase.kind === 'loading' && <Card><p className="text-center text-slate-500">Loading…</p></Card>}
-        {phase.kind === 'unavailable' && <Card><Message title={phase.title} text={phase.text} /></Card>}
+        {phase.kind === 'loading' && (
+          <Card>
+            <p className="text-center text-slate-500">Loading…</p>
+          </Card>
+        )}
+        {phase.kind === 'unavailable' && (
+          <Card>
+            <Message title={phase.title} text={phase.text} />
+          </Card>
+        )}
         {phase.kind === 'after' && (
           <Card>
             <AfterMessage reason={phase.reason} title={m?.title} onRejoin={rejoin} />
@@ -297,7 +315,54 @@ export default function JoinPage() {
 
               {phase.kind === 'form' && (
                 <form onSubmit={submit} className="mt-5 space-y-3" noValidate>
-                  {recent.length > 0 && (
+                  {googleId &&
+                    (!googleAcc ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium">Choose your Google account to join</p>
+                        <GoogleAccountButton
+                          clientId={googleId}
+                          onPicked={(a) => {
+                            setGoogleAcc(a);
+                            setName(a.name);
+                            setEmail(a.email);
+                            setFormError(null);
+                          }}
+                        />
+                        <p className="text-xs text-slate-500">Use the email your host has for you. Your email is taken from Google, so no typing is needed.</p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-3 rounded-xl border border-brand-500 bg-brand-50 px-3 py-2.5 ring-2 ring-brand-100">
+                          {googleAcc.picture ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={googleAcc.picture} alt="" referrerPolicy="no-referrer" className="h-9 w-9 shrink-0 rounded-full" />
+                          ) : (
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">
+                              {googleAcc.name[0]?.toUpperCase()}
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{googleAcc.name}</span>
+                            <span className="block truncate text-xs text-slate-500">{googleAcc.email}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGoogleAcc(null);
+                              setName('');
+                              setEmail('');
+                            }}
+                            className="shrink-0 rounded-lg px-2 py-1 text-sm font-medium text-brand-600 hover:bg-white"
+                          >
+                            Change
+                          </button>
+                        </div>
+                        <Field label="Your name" hint="Shown to others in the meeting.">
+                          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" />
+                        </Field>
+                      </>
+                    ))}
+                  {!googleId && recent.length > 0 && (
                     <fieldset>
                       <legend className="mb-2 text-sm font-medium">Join as</legend>
                       <div className="space-y-2">
@@ -362,10 +427,18 @@ export default function JoinPage() {
                       </div>
                     </fieldset>
                   )}
-                  {typing && (
+                  {!googleId && typing && (
                     <>
                       <Field label="Your name">
-                        <input className={inputClass} name="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" required />
+                        <input
+                          className={inputClass}
+                          name="name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          maxLength={80}
+                          autoComplete="name"
+                          required
+                        />
                       </Field>
                       <Field label="Email" hint="Use the email your host has for you. Your phone may suggest the email you are signed in with.">
                         <input
@@ -386,9 +459,11 @@ export default function JoinPage() {
                     </>
                   )}
                   {formError && <p className="text-sm text-red-600">{formError}</p>}
-                  <Button type="submit" className="w-full" disabled={busy || !name.trim() || !email.trim()}>
-                    {busy ? 'Joining…' : 'Ask to join'}
-                  </Button>
+                  {(!googleId || googleAcc) && (
+                    <Button type="submit" className="w-full" disabled={busy || !name.trim() || (googleId ? !googleAcc : !email.trim())}>
+                      {busy ? 'Joining…' : 'Ask to join'}
+                    </Button>
+                  )}
                 </form>
               )}
 

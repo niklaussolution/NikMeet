@@ -19,6 +19,7 @@ import { isValidEmail, normalizeEmail, normalizeName } from '../participants/nor
 import { CapacityService } from '../capacity/capacity.service';
 import { LivekitService } from '../livekit/livekit.service';
 import { ATTENDEE_AUDIENCE } from './attendee.guard';
+import { GoogleSignin } from './google-signin';
 import type { Member } from './meeting-access.guard';
 
 /** Scheduled meetings open their waiting room this long before the start. */
@@ -43,6 +44,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
     private readonly meetings: MeetingsService,
     private readonly capacity: CapacityService,
     private readonly livekit: LivekitService,
+    private readonly google: GoogleSignin,
   ) {}
 
   onModuleInit() {
@@ -56,9 +58,18 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
   // ----------------------------------------------------------- participants
 
   /** Step 1: a participant opens the link and enters name + email. */
-  async requestJoin(code: string, dto: { name: string; email: string }) {
-    const email = normalizeEmail(dto.email);
-    const name = normalizeName(dto.name);
+  async requestJoin(code: string, dto: { name?: string; email?: string; googleCredential?: string }) {
+    let typedEmail = dto.email ?? '';
+    let typedName = dto.name ?? '';
+    if (this.google.enabled) {
+      // The email always comes from the Google account the person picked, never from typing.
+      if (!dto.googleCredential) throw new BadRequestException('Continue with Google to choose your email.');
+      const g = await this.google.verify(dto.googleCredential);
+      typedEmail = g.email;
+      typedName = typedName.trim() || g.name;
+    }
+    const email = normalizeEmail(typedEmail);
+    const name = normalizeName(typedName);
     if (!isValidEmail(email)) throw new BadRequestException('Enter a valid email address.');
     if (!name) throw new BadRequestException('Enter your name.');
 
