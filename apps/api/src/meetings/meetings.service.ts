@@ -8,7 +8,7 @@ import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from '.
 import { placeInClass } from './batch';
 import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MAX_COHOSTS } from './cohosts';
-import { isValidEmail, normalizeEmail, normalizeName } from '../participants/normalize';
+import { isValidEmail, isValidMobile, normalizeEmail, normalizeMobile, normalizeName } from '../participants/normalize';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 /** How far ahead recurring sessions are materialised. */
@@ -207,20 +207,23 @@ export class MeetingsService {
    */
   async addPeople(id: string, dto: AddPeopleDto, actor: SessionUser) {
     const m = await this.feedableMeeting(id, actor);
-    const rowErrors: Record<number, { name?: string; email?: string }> = {};
+    const rowErrors: Record<number, { name?: string; email?: string; mobile?: string }> = {};
     const seen = new Map<string, number>();
     const rows = dto.rows.map((r, i) => {
       const name = normalizeName(r.name);
       const email = normalizeEmail(r.email);
-      const e: { name?: string; email?: string } = {};
+      const mobile = normalizeMobile(r.mobile ?? '');
+      const e: { name?: string; email?: string; mobile?: string } = {};
       if (!name) e.name = 'Name is required';
       else if (name.length > 120) e.name = 'Name is too long (max 120)';
       if (!email) e.email = 'Email is required';
       else if (!isValidEmail(email)) e.email = 'Not a valid email';
       else if (seen.has(email)) e.email = `Same email as row ${seen.get(email)! + 1}`;
       if (email) seen.set(email, seen.has(email) ? seen.get(email)! : i);
-      if (e.name || e.email) rowErrors[i] = e;
-      return { name, email, cohost: !!r.cohost };
+      if (!mobile) e.mobile = 'Mobile number is required';
+      else if (!isValidMobile(mobile)) e.mobile = 'Mobile must be 10–15 digits';
+      if (e.name || e.email || e.mobile) rowErrors[i] = e;
+      return { name, email, mobile, cohost: !!r.cohost };
     });
     if (Object.keys(rowErrors).length) return { added: 0, rowErrors };
 
@@ -242,9 +245,10 @@ export class MeetingsService {
       for (const r of rows) {
         let pid = idByEmail.get(r.email);
         if (pid) {
-          await tx.participant.update({ where: { id: pid }, data: { isActive: true } });
+          await tx.participant.update({ where: { id: pid }, data: { isActive: true, name: r.name, mobile: r.mobile } });
         } else {
-          pid = (await tx.participant.create({ data: { name: r.name, email: r.email, scope, createdById: actor.id }, select: { id: true } })).id;
+          pid = (await tx.participant.create({ data: { name: r.name, email: r.email, mobile: r.mobile, scope, createdById: actor.id }, select: { id: true } }))
+            .id;
         }
         const before = await tx.meetingInvitee.findUnique({ where: { meetingId_participantId: { meetingId: id, participantId: pid } } });
         await tx.meetingInvitee.upsert({

@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class CreateTrainerDto {
   @IsString()
@@ -49,6 +49,16 @@ export class UpdateTrainerDto {
   @IsString({ each: true })
   @MaxLength(150, { each: true })
   newClasses?: string[];
+}
+
+/** Class (batch) names to add for a trainer. */
+export class AddClassesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(150, { each: true })
+  names: string[];
 }
 
 export class AssignClassDto {

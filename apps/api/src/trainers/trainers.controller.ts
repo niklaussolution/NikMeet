@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
-import { AssignClassDto, CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
+import { AddClassesDto, AssignClassDto, CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
 import { TrainersService } from './trainers.service';
 import { ParticipantsService } from '../participants/participants.service';
 import { AddManyDto } from '../participants/participants.dto';
@@ -15,10 +15,17 @@ export class TrainersController {
     private readonly participants: ParticipantsService,
   ) {}
 
-  /** The trainer's classes, to choose a batch from when assigning students. */
+  /** The trainer's classes (batches), with student counts. */
   @Get(':id/classes')
-  async classes(@Param('id', ParseUUIDPipe) id: string) {
-    return this.participants.classes(await this.trainers.asActor(id));
+  classes(@Param('id', ParseUUIDPipe) id: string) {
+    return this.trainers.classesOf(id);
+  }
+
+  /** Adds more classes (batches) for the trainer by name. */
+  @Post(':id/classes')
+  @HttpCode(200)
+  addClasses(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddClassesDto, @CurrentUser() user: SessionUser) {
+    return this.trainers.addClassNames(id, dto.names, user);
   }
 
   /**

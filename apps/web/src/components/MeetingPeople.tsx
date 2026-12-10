@@ -12,7 +12,7 @@ const MAX_COHOSTS = 2;
 
 /**
  * The people expected in a meeting. The admin can feed people straight into
- * an upcoming or live meeting (name + email), make up to two of them co-host,
+ * an upcoming or live meeting (name, email, mobile), make up to two of them co-host,
  * and take people off the list. Everyone on the list gets attendance.
  */
 export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meetingId: string; people: PersonRef[]; canEdit: boolean; onChanged: () => void }) {
@@ -48,7 +48,8 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
       </div>
       {canEdit && (
         <p className="-mt-1 mb-3 text-sm text-slate-500">
-          People you add here belong to this meeting only and get attendance (Present, Absent or your own word). Use ⋮ to make someone co-host (at most {MAX_COHOSTS}) or remove them.
+          People you add here belong to this meeting only and get attendance (Present, Absent or your own word). Use ⋮ to make someone co-host (at most{' '}
+          {MAX_COHOSTS}) or remove them.
         </p>
       )}
       {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -64,6 +65,7 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-4 py-2 font-medium">Email</th>
+                <th className="px-4 py-2 font-medium">Mobile</th>
                 <th className="px-4 py-2 font-medium">Role</th>
                 {canEdit && <th className="px-4 py-2" />}
               </tr>
@@ -76,6 +78,7 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
                     {p.isActive === false && <span className="ml-2 text-xs font-normal text-slate-400">(inactive)</span>}
                   </td>
                   <td className="px-4 py-2 text-slate-600">{p.email}</td>
+                  <td className="px-4 py-2 text-slate-600">{p.mobile || '—'}</td>
                   <td className="px-4 py-2">
                     <CohostBadge on={!!p.isCohost} />
                   </td>
@@ -147,13 +150,14 @@ interface Row {
   key: number;
   name: string;
   email: string;
+  mobile: string;
   cohost: boolean;
 }
-type RowErrors = Record<number, { name?: string; email?: string }>;
+type RowErrors = Record<number, { name?: string; email?: string; mobile?: string }>;
 
 function FeedForm({ meetingId, cohostsLeft, onSaved, onCancel }: { meetingId: string; cohostsLeft: number; onSaved: () => void; onCancel: () => void }) {
   const next = useRef(1);
-  const blank = (): Row => ({ key: next.current++, name: '', email: '', cohost: false });
+  const blank = (): Row => ({ key: next.current++, name: '', email: '', mobile: '', cohost: false });
   const [rows, setRows] = useState<Row[]>(() => [blank()]);
   const [errors, setErrors] = useState<RowErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -176,7 +180,7 @@ function FeedForm({ meetingId, cohostsLeft, onSaved, onCancel }: { meetingId: st
     try {
       const r = await api<{ added: number; rowErrors: RowErrors }>(`/meetings/${meetingId}/people`, {
         method: 'POST',
-        body: JSON.stringify({ rows: rows.map(({ name, email, cohost }) => ({ name, email, cohost })) }),
+        body: JSON.stringify({ rows: rows.map(({ name, email, mobile, cohost }) => ({ name, email, mobile, cohost })) }),
       });
       if (Object.keys(r.rowErrors).length) {
         setErrors(r.rowErrors);
@@ -191,13 +195,14 @@ function FeedForm({ meetingId, cohostsLeft, onSaved, onCancel }: { meetingId: st
     }
   }
 
-  const cols = 'sm:grid-cols-[1fr_1.3fr_auto_auto]';
+  const cols = 'sm:grid-cols-[1fr_1.3fr_1fr_auto_auto]';
   const err = (m?: string) => (m ? <span className="mt-0.5 block text-xs text-red-600">{m}</span> : null);
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className={`hidden gap-2 px-1 text-xs font-medium uppercase tracking-wide text-slate-500 sm:grid ${cols}`}>
         <span>Full name</span>
         <span>Email</span>
+        <span>Mobile</span>
         <span>Co-host</span>
         <span className="w-8" />
       </div>
@@ -235,6 +240,21 @@ function FeedForm({ meetingId, cohostsLeft, onSaved, onCancel }: { meetingId: st
                   aria-label={`Row ${i + 1} email`}
                 />
                 {err(e.email)}
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-500 sm:hidden">Mobile</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  className={`${inputClass} ${e.mobile ? 'border-red-400' : ''}`}
+                  value={r.mobile}
+                  onChange={(ev) => update(r.key, { mobile: ev.target.value })}
+                  required
+                  maxLength={30}
+                  placeholder="10-digit number"
+                  aria-label={`Row ${i + 1} mobile`}
+                />
+                {err(e.mobile)}
               </label>
               <label
                 className="flex h-10 items-center gap-2 text-sm"

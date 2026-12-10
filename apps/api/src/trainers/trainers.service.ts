@@ -117,6 +117,37 @@ export class TrainersService {
     return this.get(id);
   }
 
+  /** A trainer's classes (batches) with how many students each has. */
+  async classesOf(id: string) {
+    await this.asActor(id);
+    const list = await this.prisma.meetingSeries.findMany({
+      where: { hostId: id },
+      select: { id: true, title: true, isActive: true, daysOfWeek: true, _count: { select: { invitees: true } } },
+      orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
+    });
+    return list.map((s) => ({
+      id: s.id,
+      title: s.title,
+      isActive: s.isActive,
+      trainer: null,
+      scheduled: s.daysOfWeek.length > 0,
+      students: s._count.invitees,
+    }));
+  }
+
+  /** Adds class names for a trainer; they set each one's schedule. Names they already have are skipped. */
+  async addClassNames(id: string, names: string[], actor: SessionUser) {
+    await this.asActor(id);
+    const have = new Set(
+      (await this.prisma.meetingSeries.findMany({ where: { hostId: id }, select: { title: true } })).map((s) => s.title.trim().toLowerCase()),
+    );
+    const fresh = names.map((n) => n.trim()).filter((n) => n && !have.has(n.toLowerCase()));
+    if (!fresh.length) throw new BadRequestException('These classes already exist for this trainer.');
+    const added = await this.prisma.$transaction((tx) => this.addClasses(tx, id, fresh));
+    await this.audit(actor, 'trainer.update', id, { newClasses: added });
+    return { added: added.length, skipped: names.filter((n) => n.trim()).length - added.length };
+  }
+
   /** The trainer as the one whose list and classes an admin is working on. */
   async asActor(id: string): Promise<SessionUser> {
     const t = await this.prisma.user.findFirst({ where: { id, role: UserRole.TRAINER }, select: { id: true, name: true, email: true, role: true } });

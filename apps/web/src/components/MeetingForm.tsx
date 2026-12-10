@@ -307,7 +307,7 @@ export function MeetingForm({ mode }: { mode: Mode }) {
             ? 'After you create the class, add students on the Participants page: choose this class as their batch when you add, edit or import them.'
             : isTrainer
               ? 'After you create the meeting, copy its link and send it to the people you want. They join with their email and you let them in. There is no attendance for general meetings.'
-              : 'After you create the meeting, open it and use “Add people” to add who should attend (name and email). They get attendance; anyone else with the link joins as a guest.'}
+              : 'After you create the meeting, open it and use “Add people” to add who should attend (name, email and mobile number). They get attendance; anyone else with the link joins as a guest.'}
         </p>
       )}
 

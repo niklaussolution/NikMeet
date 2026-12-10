@@ -231,6 +231,10 @@ export class FeedPersonDto {
   @MaxLength(254)
   email: string;
 
+  @IsString()
+  @MaxLength(30)
+  mobile: string;
+
   @IsOptional()
   @IsBoolean()
   cohost?: boolean;

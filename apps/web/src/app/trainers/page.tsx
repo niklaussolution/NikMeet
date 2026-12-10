@@ -8,7 +8,7 @@ import { describeSeries } from '@/lib/meetings';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import type { ClassOption } from '@/components/useClasses';
-import { FiUserPlus } from 'react-icons/fi';
+import { FiBookOpen, FiPlus, FiUserPlus, FiX } from 'react-icons/fi';
 
 interface TrainerDeleteImpact {
   name: string;
@@ -58,6 +58,7 @@ function Trainers() {
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ trainer: Trainer; impact: TrainerDeleteImpact } | null>(null);
   const [assigning, setAssigning] = useState<Trainer | null>(null);
+  const [managing, setManaging] = useState<Trainer | null>(null);
 
   async function startDelete(t: Trainer) {
     try {
@@ -136,6 +137,9 @@ function Trainers() {
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={() => setAssigning(t)} disabled={!t.isActive} title={t.isActive ? undefined : 'Turn the account on first'}>
                     <FiUserPlus aria-hidden /> Assign students
+                  </Button>
+                  <Button variant="secondary" onClick={() => setManaging(t)}>
+                    <FiBookOpen aria-hidden /> Classes
                   </Button>
                   <Button variant="secondary" onClick={() => setEditing(t)}>
                     Edit
@@ -229,6 +233,10 @@ function Trainers() {
         )}
       </Modal>
 
+      <Modal open={!!managing} title={managing ? `${managing.name}’s classes` : ''} onClose={() => setManaging(null)} wide>
+        {managing && <TrainerClasses trainer={managing} onChanged={load} onClose={() => setManaging(null)} />}
+      </Modal>
+
       <TrainerDialog
         target={editing}
         onClose={() => setEditing(null)}
@@ -239,6 +247,141 @@ function Trainers() {
         }}
       />
     </>
+  );
+}
+
+interface TrainerClass extends ClassOption {
+  students: number;
+}
+
+/** A trainer's classes (batches): the list, and a way to add several more by name. */
+function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onChanged: () => void; onClose: () => void }) {
+  const [list, setList] = useState<TrainerClass[] | null>(null);
+  const [names, setNames] = useState<string[]>(['']);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const fetchList = useCallback(() => {
+    api<TrainerClass[]>(`/trainers/${trainer.id}/classes`)
+      .then(setList)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the classes.'));
+  }, [trainer.id]);
+  useEffect(fetchList, [fetchList]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = names.map((n) => n.trim()).filter(Boolean);
+    if (!clean.length) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api<{ added: number; skipped: number }>(`/trainers/${trainer.id}/classes`, { method: 'POST', body: JSON.stringify({ names: clean }) });
+      setNotice(
+        `Added ${r.added} class${r.added === 1 ? '' : 'es'}${r.skipped ? ` (${r.skipped} already existed)` : ''}. ${trainer.name} sets the days and times.`,
+      );
+      setNames(['']);
+      fetchList();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the classes.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {!list ? (
+        <p className="text-sm text-slate-500">Loading classes…</p>
+      ) : list.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
+          No classes yet. Add the first one below.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Class (batch)</th>
+                <th className="px-4 py-2 font-medium">Students</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id} className="border-t border-slate-100">
+                  <td className="px-4 py-2 font-medium">{c.title}</td>
+                  <td className="px-4 py-2 text-slate-600">{c.students}</td>
+                  <td className="px-4 py-2">
+                    {!c.isActive ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Stopped</span>
+                    ) : c.scheduled ? (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Running</span>
+                    ) : (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">Schedule not set</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <form onSubmit={add} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+        <span className="block text-sm font-medium">Add classes</span>
+        <p className="text-xs text-slate-500">Name each class. You can assign students to it right away; {trainer.name} sets the days and times.</p>
+        {names.map((n, i) => (
+          <div key={i} className="flex gap-2">
+            <input
+              className={`${inputClass} bg-white`}
+              value={n}
+              onChange={(e) => setNames((cur) => cur.map((x, j) => (j === i ? e.target.value : x)))}
+              maxLength={150}
+              placeholder="e.g. Java Batch B"
+              aria-label={`New class name ${i + 1}`}
+              autoFocus={i === names.length - 1 && i > 0}
+            />
+            {names.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setNames((cur) => cur.filter((_, j) => j !== i))}
+                aria-label={`Remove class name ${i + 1}`}
+                className="shrink-0 rounded-md px-2 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+              >
+                <FiX aria-hidden />
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {names.length < 30 ? (
+            <button
+              type="button"
+              onClick={() => setNames((cur) => [...cur, ''])}
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
+            >
+              <FiPlus aria-hidden /> Another class
+            </button>
+          ) : (
+            <span />
+          )}
+          <Button type="submit" disabled={busy || !names.some((n) => n.trim())}>
+            {busy ? 'Adding…' : 'Add classes'}
+          </Button>
+        </div>
+        {notice && <p className="text-sm text-emerald-700">{notice}</p>}
+        {error && <p className="text-sm text-red-600">{error}</p>}
+      </form>
+
+      <div className="flex justify-end">
+        <Button variant="secondary" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -257,7 +400,7 @@ function AssignStudents({ trainer, onSaved, onCancel }: { trainer: Trainer; onSa
     return (
       <div className="space-y-4">
         <p className="text-sm text-slate-600">
-          {trainer.name} has no running class yet. Add a class name with <b>Edit</b>, then assign students to it.
+          {trainer.name} has no running class yet. Add one with the <b>Classes</b> button, then assign students to it.
         </p>
         <div className="flex justify-end">
           <Button variant="secondary" onClick={onCancel}>
@@ -416,42 +559,43 @@ function TrainerDialog({ target, onClose, onSaved }: { target: Trainer | 'new' |
             </Button>
           </div>
         </Field>
-        <div>
-          <span className="mb-1 block text-sm font-medium">{isNew ? 'Classes' : 'Add classes'}</span>
-          <p className="mb-2 text-xs text-slate-500">
-            Optional. Name the classes this trainer will run{!isNew && target ? ` (they have ${target.classes} now)` : ''}. You can put participants in them
-            right away; the trainer sets the days, months and times.
-          </p>
-          <div className="space-y-2">
-            {classNames.map((c, i) => (
-              <div key={i} className="flex gap-2">
-                <input
-                  className={inputClass}
-                  value={c}
-                  onChange={(e) => setClassNames((cur) => cur.map((x, j) => (j === i ? e.target.value : x)))}
-                  maxLength={150}
-                  placeholder="e.g. Java Batch A"
-                  aria-label={`Class name ${i + 1}`}
-                />
-                {classNames.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setClassNames((cur) => cur.filter((_, j) => j !== i))}
-                    aria-label={`Remove class name ${i + 1}`}
-                    className="shrink-0 rounded-md px-2 text-slate-400 hover:bg-slate-100 hover:text-red-600"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            ))}
+        {isNew && (
+          <div>
+            <span className="mb-1 block text-sm font-medium">Classes</span>
+            <p className="mb-2 text-xs text-slate-500">
+              Optional. Name the classes (batches) this trainer will run; add more later with the Classes button. The trainer sets the days, months and times.
+            </p>
+            <div className="space-y-2">
+              {classNames.map((c, i) => (
+                <div key={i} className="flex gap-2">
+                  <input
+                    className={inputClass}
+                    value={c}
+                    onChange={(e) => setClassNames((cur) => cur.map((x, j) => (j === i ? e.target.value : x)))}
+                    maxLength={150}
+                    placeholder="e.g. Java Batch A"
+                    aria-label={`Class name ${i + 1}`}
+                  />
+                  {classNames.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setClassNames((cur) => cur.filter((_, j) => j !== i))}
+                      aria-label={`Remove class name ${i + 1}`}
+                      className="shrink-0 rounded-md px-2 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {classNames.length < 30 && (
+              <button type="button" onClick={() => setClassNames((cur) => [...cur, ''])} className="mt-2 text-sm font-medium text-brand-600 hover:underline">
+                + Add class
+              </button>
+            )}
           </div>
-          {classNames.length < 30 && (
-            <button type="button" onClick={() => setClassNames((cur) => [...cur, ''])} className="mt-2 text-sm font-medium text-brand-600 hover:underline">
-              + Add class
-            </button>
-          )}
-        </div>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
