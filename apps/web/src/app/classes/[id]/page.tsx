@@ -11,6 +11,7 @@ import { ClassStudents } from '@/components/ClassStudents';
 import { PastSessions } from '@/components/PastSessions';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { AddParticipantsForm } from '@/components/AddParticipantsForm';
+import { MIN_REASON, ReasonDialog, ReasonField } from '@/components/ReasonDialog';
 import { api } from '@/lib/api';
 import {
   describeMonths,
@@ -43,6 +44,7 @@ function RescheduleDialog({
 }) {
   const [date, setDate] = useState('');
   const [time, setTime] = useState(defaultTime);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +53,7 @@ function RescheduleDialog({
     const local = toLocalInput(session.scheduledStart);
     setDate(local.slice(0, 10));
     setTime(local.slice(11, 16));
+    setReason('');
     setError(null);
     setBusy(false);
   }, [session]);
@@ -62,7 +65,7 @@ function RescheduleDialog({
     try {
       const r = await api<{ pushedBack: number; endDate: string | null }>(`/meetings/${session!.id}/reschedule`, {
         method: 'POST',
-        body: JSON.stringify({ date, time }),
+        body: JSON.stringify({ date, time, reason: reason.trim() }),
       });
       const moved = `Session moved to ${formatDate(`${date}T${time}`)}, ${formatHm(time)}.`;
       const pushed = r.pushedBack
@@ -93,6 +96,7 @@ function RescheduleDialog({
               <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} required />
             </label>
           </div>
+          <ReasonField value={reason} onChange={setReason} />
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
             If that day already has a session, it and the sessions after it each move back by one class day, and the class ends one class day later.
           </p>
@@ -101,7 +105,7 @@ function RescheduleDialog({
             <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !date || !time}>
+            <Button type="submit" disabled={busy || !date || !time || reason.trim().length < MIN_REASON}>
               {busy ? 'Moving…' : 'Reschedule'}
             </Button>
           </div>
@@ -131,6 +135,8 @@ function ClassView() {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState<UpcomingSession | null>(null);
+  const [cancelling, setCancelling] = useState<UpcomingSession | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -277,15 +283,30 @@ function ClassView() {
                       )}
                     </span>
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                    {m.rescheduledFrom && (
+                      <span className="w-full text-xs text-amber-800">
+                        Rescheduled from {formatDateTime(m.rescheduledFrom)}
+                        {m.rescheduleReason ? ` · ${m.rescheduleReason}` : ''}
+                      </span>
+                    )}
                   </Link>
                   {canMove && (
-                    <button
-                      type="button"
-                      onClick={() => setMoving(m)}
-                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50"
-                    >
-                      Reschedule
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setMoving(m)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCancelling(m)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                      >
+                        Cancel
+                      </button>
+                    </>
                   )}
                 </div>
               );
@@ -329,6 +350,25 @@ function ClassView() {
           load();
         }}
       />
+      <ReasonDialog
+        open={!!cancelling}
+        title="Cancel this session?"
+        confirmLabel="Cancel session"
+        message={
+          <p>
+            The session on <b>{cancelling ? formatDateTime(cancelling.scheduledStart) : ''}</b> will not take place. The class carries on with its other
+            sessions, and the cancellation shows under Ended and cancelled sessions.
+          </p>
+        }
+        onClose={() => setCancelling(null)}
+        onConfirm={async (reason) => {
+          await api(`/meetings/${cancelling!.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
+          setNotice(`Session on ${formatDateTime(cancelling!.scheduledStart)} cancelled.`);
+          setCancelling(null);
+          setHistoryKey((k) => k + 1);
+          load();
+        }}
+      />
 
       {s.description && <p className="mt-6 whitespace-pre-line text-slate-700">{s.description}</p>}
 
@@ -338,8 +378,8 @@ function ClassView() {
       </section>
 
       <section className="mt-8">
-        <h2 className="mb-3 font-semibold">Ended sessions</h2>
-        <PastSessions seriesId={s.id} />
+        <h2 className="mb-3 font-semibold">Ended and cancelled sessions</h2>
+        <PastSessions key={historyKey} seriesId={s.id} />
       </section>
     </div>
   );

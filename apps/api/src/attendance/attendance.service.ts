@@ -275,16 +275,43 @@ export class AttendanceService {
   /** Ended sessions of a class, newest first, each with its students' attendance and join times. */
   async pastSessions(seriesId: string, page = 1) {
     const pageSize = 10;
-    const where: Prisma.MeetingWhereInput = { seriesId, status: MeetingStatus.ENDED };
+    // Held sessions, plus sessions a person cancelled with a reason (not the bulk
+    // cancels from schedule edits or Stop class).
+    const where: Prisma.MeetingWhereInput = {
+      seriesId,
+      OR: [{ status: MeetingStatus.ENDED }, { status: MeetingStatus.CANCELLED, cancelledAt: { not: null } }],
+    };
     const [total, list] = await Promise.all([
       this.prisma.meeting.count({ where }),
-      this.prisma.meeting.findMany({ where, orderBy: { scheduledStart: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true } }),
+      this.prisma.meeting.findMany({
+        where,
+        orderBy: { scheduledStart: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          status: true,
+          scheduledStart: true,
+          scheduledEnd: true,
+          startedAt: true,
+          endedAt: true,
+          cancelledAt: true,
+          cancelReason: true,
+          rescheduledFrom: true,
+          rescheduleReason: true,
+        },
+      }),
     ]);
     const items = [];
-    for (const { id } of list) {
-      const r = await this.forMeeting(id, null);
+    for (const m of list) {
+      const changes = { cancelledAt: m.cancelledAt, cancelReason: m.cancelReason, rescheduledFrom: m.rescheduledFrom, rescheduleReason: m.rescheduleReason };
+      if (m.status === MeetingStatus.CANCELLED) {
+        items.push({ meeting: m, summary: null, rows: [] });
+        continue;
+      }
+      const r = await this.forMeeting(m.id, null);
       items.push({
-        meeting: r.meeting,
+        meeting: { ...r.meeting, ...changes },
         summary: r.summary,
         rows: r.rows.map((row) => ({
           participant: row.participant,

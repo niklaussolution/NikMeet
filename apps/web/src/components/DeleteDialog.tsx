@@ -100,11 +100,12 @@ export function meetingDeleteCopy(m: { title: string; status: string; seriesId: 
   const upcoming = new Date(m.scheduledEnd).getTime() >= Date.now();
   if (m.seriesId && upcoming) {
     return {
-      title: 'Skip this session?',
-      confirm: 'Skip session',
+      title: 'Cancel this session?',
+      confirm: 'Cancel session',
       message: (
         <p>
-          This session of <b>{m.title}</b> will be removed. The class carries on with its other sessions and the class link keeps working.
+          This session of <b>{m.title}</b> will not take place. The class carries on with its other sessions, the class link keeps working, and the
+          cancellation shows in the class history.
         </p>
       ),
     };

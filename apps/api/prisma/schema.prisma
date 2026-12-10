@@ -148,6 +148,14 @@ model Meeting {
   startedAt      DateTime?
   endedAt        DateTime?
 
+  /// Set when a person cancels it (with a reason). Bulk cancels (schedule edits, Stop class) leave it empty.
+  cancelledAt      DateTime?
+  cancelReason     String?
+  /// Last time it was moved to another day: where it was, and why.
+  rescheduledAt    DateTime?
+  rescheduledFrom  DateTime?
+  rescheduleReason String?
+
   // Policies
   waitingRoomEnabled Boolean @default(true)
   chatEnabled        Boolean @default(true)

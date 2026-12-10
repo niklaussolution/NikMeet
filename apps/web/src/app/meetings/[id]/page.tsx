@@ -12,6 +12,7 @@ import { downloadMeetingPdf } from '@/lib/meetingPdf';
 import { FiDownload, FiFileText } from 'react-icons/fi';
 import { AttendanceSheet } from '@/components/AttendanceSheet';
 import { DeleteDialog, meetingDeleteCopy } from '@/components/DeleteDialog';
+import { ReasonDialog } from '@/components/ReasonDialog';
 import { api } from '@/lib/api';
 import { formatDateTime, formatDuration, formatTime, MeetingDetail, statusInfo } from '@/lib/meetings';
 
@@ -32,6 +33,7 @@ function MeetingView() {
   const justEnded = params.get('ended') === '1';
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [m, setM] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,18 +65,6 @@ function MeetingView() {
     try {
       await api(`/meetings/${id}/end`, { method: 'POST' });
       load();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function action(path: string, confirmText: string) {
-    if (!confirm(confirmText)) return;
-    setBusy(true);
-    try {
-      setM(await api<MeetingDetail>(`/meetings/${id}/${path}`, { method: 'POST' }));
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Failed');
     } finally {
@@ -151,12 +141,13 @@ function MeetingView() {
               <Link href={`/meetings/${m.id}/edit`}>
                 <Button variant="secondary">Edit</Button>
               </Link>
-              <Button variant="secondary" disabled={busy} onClick={() => action('cancel', 'Cancel this meeting? The link will stop working for this meeting.')}>
-                Cancel meeting
+              <Button variant="secondary" disabled={busy} onClick={() => setCancelling(true)}>
+                {m.seriesId ? 'Cancel session' : 'Cancel meeting'}
               </Button>
             </>
           )}
-          {m.status !== 'LIVE' && (
+          {/* An upcoming class session is cancelled (with a reason) above, not deleted. */}
+          {m.status !== 'LIVE' && !(m.seriesId && new Date(m.scheduledEnd).getTime() >= Date.now()) && (
             <Button variant="secondary" className="text-red-600" disabled={busy} onClick={() => setDeleting(true)}>
               {m.seriesId && new Date(m.scheduledEnd).getTime() >= Date.now() ? 'Skip session' : 'Delete'}
             </Button>
@@ -174,6 +165,35 @@ function MeetingView() {
           router.replace(m.series ? `/classes/${m.series.id}` : `/meetings?tab=${m.status === 'ENDED' ? 'past' : 'upcoming'}`);
         }}
       />
+      <ReasonDialog
+        open={cancelling}
+        title={m.seriesId ? 'Cancel this session?' : 'Cancel this meeting?'}
+        confirmLabel={m.seriesId ? 'Cancel session' : 'Cancel meeting'}
+        message={
+          <p>
+            {m.seriesId
+              ? 'This session will not take place. The class carries on with its other sessions, and the cancellation shows in the class history.'
+              : 'The link will stop working for this meeting.'}
+          </p>
+        }
+        onClose={() => setCancelling(false)}
+        onConfirm={async (reason) => {
+          setM(await api<MeetingDetail>(`/meetings/${m.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }));
+          setCancelling(false);
+        }}
+      />
+
+      {m.status === 'CANCELLED' && m.cancelReason && (
+        <div className="mt-4 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700">
+          <b>Cancelled</b>
+          {m.cancelledAt && ` on ${formatDateTime(m.cancelledAt)}`}. Reason: {m.cancelReason}
+        </div>
+      )}
+      {m.rescheduledFrom && m.rescheduleReason && (
+        <div className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <b>Rescheduled</b> from {formatDateTime(m.rescheduledFrom)}. Reason: {m.rescheduleReason}
+        </div>
+      )}
 
       {m.status !== 'CANCELLED' && m.status !== 'ENDED' && (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">

@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -221,8 +221,25 @@ export class ListMeetingsQuery {
   pageSize?: number = 30;
 }
 
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+/** Why a session is cancelled. */
+export class CancelDto {
+  @Transform(trim)
+  @IsString({ message: 'Give a reason.' })
+  @MinLength(3, { message: 'Give a reason (at least 3 letters).' })
+  @MaxLength(500)
+  reason: string;
+}
+
 /** Moves an upcoming class session to another day (and time). */
 export class RescheduleDto {
+  @Transform(trim)
+  @IsString({ message: 'Give a reason.' })
+  @MinLength(3, { message: 'Give a reason (at least 3 letters).' })
+  @MaxLength(500)
+  reason: string;
+
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Choose a date.' })
   date: string;
 

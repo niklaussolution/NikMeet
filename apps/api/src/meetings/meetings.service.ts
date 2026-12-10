@@ -35,6 +35,10 @@ const meetingListSelect = {
   scheduledEnd: true,
   startedAt: true,
   endedAt: true,
+  cancelledAt: true,
+  cancelReason: true,
+  rescheduledFrom: true,
+  rescheduleReason: true,
   seriesId: true,
   series: { select: { id: true, title: true, joinCode: true } },
   host: { select: { id: true, name: true } },
@@ -357,14 +361,14 @@ export class MeetingsService {
     return this.getMeeting(id, actor);
   }
 
-  async cancelMeeting(id: string, actor: SessionUser) {
+  async cancelMeeting(id: string, reason: string, actor: SessionUser) {
     await this.assertMeeting(id, actor);
     await this.editableMeeting(id);
     await this.prisma.meeting.update({
       where: { id },
-      data: { status: MeetingStatus.CANCELLED },
+      data: { status: MeetingStatus.CANCELLED, cancelledAt: new Date(), cancelReason: reason },
     });
-    await this.audit(actor, 'meeting.cancel', 'meeting', id);
+    await this.audit(actor, 'meeting.cancel', 'meeting', id, { reason });
     return this.getMeeting(id, actor);
   }
 
@@ -374,7 +378,7 @@ export class MeetingsService {
    * cancelled and hidden), otherwise the class would simply recreate it.
    * Anything else is removed with its join records, chat and attendance.
    */
-  async deleteMeeting(id: string, actor: SessionUser) {
+  async deleteMeeting(id: string, actor: SessionUser, reason?: string) {
     await this.assertMeeting(id, actor);
     const m = await this.prisma.meeting.findUnique({
       where: { id },
@@ -398,11 +402,13 @@ export class MeetingsService {
       attendanceRecords: m._count.attendance,
     };
     if (m.seriesId && m.scheduledEnd && m.scheduledEnd.getTime() >= Date.now()) {
+      if (m.status === MeetingStatus.CANCELLED) return { deleted: false, skipped: true };
+      if (!reason || reason.length < 3) throw new BadRequestException('Give a reason for cancelling this session.');
       await this.prisma.meeting.update({
         where: { id },
-        data: { status: MeetingStatus.CANCELLED },
+        data: { status: MeetingStatus.CANCELLED, cancelledAt: new Date(), cancelReason: reason },
       });
-      await this.audit(actor, 'meeting.skip', 'meeting', id, meta);
+      await this.audit(actor, 'meeting.skip', 'meeting', id, { ...meta, reason });
       return { deleted: false, skipped: true };
     }
     await this.prisma.$transaction([
@@ -557,6 +563,8 @@ export class MeetingsService {
             scheduledStart: true,
             scheduledEnd: true,
             joinCode: true,
+            rescheduledFrom: true,
+            rescheduleReason: true,
           },
         },
       },
@@ -769,7 +777,7 @@ export class MeetingsService {
       while (!s.daysOfWeek.includes(dayOfWeek(d))) d = addDaysYmd(d, 1);
       return d;
     };
-    const moves: { id: string; start: Date; end: Date; day: string }[] = [];
+    const moves: { id: string; start: Date; end: Date; day: string; from: Date }[] = [];
     let day = dto.date;
     for (const x of later) {
       if (ymdInZone(x.scheduledStart!, tz) !== day) break;
@@ -777,7 +785,7 @@ export class MeetingsService {
         throw new BadRequestException('A session on that day has already started, so the sessions cannot be moved back. Choose another day.');
       day = nextClassDay(day);
       const start = zonedToUtc(day, s.startTimeLocal, tz);
-      moves.push({ id: x.id, start, end: new Date(start.getTime() + (x.scheduledEnd!.getTime() - x.scheduledStart!.getTime())), day });
+      moves.push({ id: x.id, start, end: new Date(start.getTime() + (x.scheduledEnd!.getTime() - x.scheduledStart!.getTime())), day, from: x.scheduledStart! });
     }
 
     // The class keeps its number of sessions. The day the last moved session lands on
@@ -797,16 +805,33 @@ export class MeetingsService {
     }
     await this.prisma.$transaction(async (tx) => {
       // Latest first, so no two sessions share a start time on the way.
+      const now = new Date();
       for (const mv of [...moves].reverse()) {
-        await tx.meeting.update({ where: { id: mv.id }, data: { scheduledStart: mv.start, scheduledEnd: mv.end } });
+        await tx.meeting.update({
+          where: { id: mv.id },
+          data: {
+            scheduledStart: mv.start,
+            scheduledEnd: mv.end,
+            rescheduledAt: now,
+            rescheduledFrom: mv.from,
+            rescheduleReason: `Moved back one class day because another session was rescheduled to this day. Reason: ${dto.reason}`.slice(0, 1000),
+          },
+        });
       }
       await tx.meeting.update({
         where: { id: m.id },
-        data: { scheduledStart: newStart, scheduledEnd: new Date(newStart.getTime() + duration), slotStart: m.slotStart ?? m.scheduledStart },
+        data: {
+          scheduledStart: newStart,
+          scheduledEnd: new Date(newStart.getTime() + duration),
+          slotStart: m.slotStart ?? m.scheduledStart,
+          rescheduledAt: now,
+          rescheduledFrom: m.scheduledStart,
+          rescheduleReason: dto.reason,
+        },
       });
       if (newEnd) await tx.meetingSeries.update({ where: { id: s.id }, data: { endDate: new Date(`${newEnd}T00:00:00Z`) } });
     });
-    await this.audit(actor, 'session.reschedule', 'meeting', m.id, { from: m.scheduledStart, to: newStart, pushedBack: moves.length, newEnd });
+    await this.audit(actor, 'session.reschedule', 'meeting', m.id, { from: m.scheduledStart, to: newStart, pushedBack: moves.length, newEnd, reason: dto.reason });
     return { rescheduled: true, pushedBack: moves.length, endDate: newEnd };
   }
 

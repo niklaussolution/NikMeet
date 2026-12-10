@@ -23,6 +23,10 @@ export interface MeetingListItem {
   scheduledEnd: string;
   startedAt: string | null;
   endedAt: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  rescheduledFrom?: string | null;
+  rescheduleReason?: string | null;
   seriesId: string | null;
   series: { id: string; title: string; joinCode: string } | null;
   host: { id: string; name: string };
@@ -64,7 +68,15 @@ export interface SeriesListItem extends SeriesSummary {
 
 export interface SeriesDetail extends SeriesSummary {
   invitees: PersonRef[];
-  upcomingSessions: { id: string; status: MeetingStatus; scheduledStart: string; scheduledEnd: string; joinCode: string }[];
+  upcomingSessions: {
+    id: string;
+    status: MeetingStatus;
+    scheduledStart: string;
+    scheduledEnd: string;
+    joinCode: string;
+    rescheduledFrom?: string | null;
+    rescheduleReason?: string | null;
+  }[];
 }
 
 export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

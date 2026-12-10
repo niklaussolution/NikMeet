@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
-import { AddPeopleDto, RescheduleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, SetCohostDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { AddPeopleDto, CancelDto, RescheduleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, SetCohostDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MeetingsService } from './meetings.service';
 import { JOIN_CODE_RE } from './join-code';
 
@@ -39,14 +39,16 @@ export class MeetingsController {
   @Post(':id/cancel')
   @HttpCode(200)
   @UserRoles('ADMIN', 'TRAINER')
-  cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
-    return this.meetings.cancelMeeting(id, user);
+  cancel(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelDto, @CurrentUser() user: SessionUser) {
+    return this.meetings.cancelMeeting(id, dto.reason, user);
   }
 
+  /** An upcoming class session is skipped (cancelled) instead, and needs `reason` in the body. */
   @Delete(':id')
   @UserRoles('ADMIN', 'TRAINER')
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
-    return this.meetings.deleteMeeting(id, user);
+  remove(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: unknown } | undefined, @CurrentUser() user: SessionUser) {
+    const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : undefined;
+    return this.meetings.deleteMeeting(id, user, reason);
   }
 
   /** Trainer: move an upcoming class session to another day (later sessions shift back if needed). */

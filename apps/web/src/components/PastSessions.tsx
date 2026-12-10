@@ -10,8 +10,20 @@ import { downloadMeetingPdf } from '@/lib/meetingPdf';
 type Status = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
 
 interface PastSession {
-  meeting: { id: string; scheduledStart: string; scheduledEnd: string; startedAt: string | null; endedAt: string | null };
-  summary: { total: number; present: number; absent: number; custom?: number; unmarked: number };
+  meeting: {
+    id: string;
+    status: 'ENDED' | 'CANCELLED';
+    scheduledStart: string;
+    scheduledEnd: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    cancelledAt?: string | null;
+    cancelReason?: string | null;
+    rescheduledFrom?: string | null;
+    rescheduleReason?: string | null;
+  };
+  /** Null for a cancelled session. */
+  summary: { total: number; present: number; absent: number; custom?: number; unmarked: number } | null;
   rows: {
     participant: { id: string; name: string; email: string };
     status: Status;
@@ -36,7 +48,10 @@ const BADGE: Record<Status, { label: string; cls: string }> = {
   UNMARKED: { label: 'Not marked', cls: 'bg-slate-100 text-slate-500' },
 };
 
-/** Ended sessions of a class: when they ran, and each student's attendance and join times. */
+/**
+ * Ended and cancelled sessions of a class: when they ran (or why they were
+ * cancelled or moved), and each student's attendance and join times.
+ */
 export function PastSessions({ seriesId }: { seriesId: string }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page | null>(null);
@@ -64,13 +79,36 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <p className="text-sm text-slate-500">Loading…</p>;
-  if (data.total === 0) return <p className="text-sm text-slate-500">No session has ended yet.</p>;
+  if (data.total === 0) return <p className="text-sm text-slate-500">No session has ended or been cancelled yet.</p>;
 
   const pages = Math.ceil(data.total / data.pageSize);
   return (
     <div>
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         {data.items.map(({ meeting: m, summary, rows }) => {
+          const moved = m.rescheduledFrom ? (
+            <span className="text-xs text-amber-800">
+              Rescheduled from {formatDate(m.rescheduledFrom)}, {formatTime(m.rescheduledFrom)}
+              {m.rescheduleReason ? ` · ${m.rescheduleReason}` : ''}
+            </span>
+          ) : null;
+          if (m.status === 'CANCELLED' || !summary) {
+            return (
+              <div key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-100 px-4 py-3 text-sm last:border-0">
+                <span className="w-4" />
+                <span className="font-medium text-slate-500 line-through">{formatDate(m.scheduledStart)}</span>
+                <span className="text-slate-400 line-through">
+                  {formatTime(m.scheduledStart)} – {formatTime(m.scheduledEnd)}
+                </span>
+                <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Cancelled</span>
+                <span className="basis-full pl-8 text-xs text-slate-600">
+                  Reason: {m.cancelReason || '—'}
+                  {m.cancelledAt && <span className="text-slate-400"> · cancelled {formatDate(m.cancelledAt)}</span>}
+                </span>
+                {moved && <span className="basis-full pl-8">{moved}</span>}
+              </div>
+            );
+          }
           const isOpen = open === m.id;
           const from = m.startedAt ?? m.scheduledStart;
           const to = m.endedAt ?? m.scheduledEnd;
@@ -95,6 +133,7 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-500">{summary.unmarked} not marked</span>
                   )}
                 </span>
+                {moved && <span className="basis-full pl-8">{moved}</span>}
               </button>
               {isOpen && (
                 <div className="border-t border-slate-100 bg-slate-50/50 px-4 pb-4 pt-2">

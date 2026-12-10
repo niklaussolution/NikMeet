@@ -8,6 +8,7 @@ import { AppShell, useSessionUser } from '@/components/AppShell';
 import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { DeleteDialog, TrashButton, meetingDeleteCopy } from '@/components/DeleteDialog';
+import { ReasonDialog } from '@/components/ReasonDialog';
 import { api } from '@/lib/api';
 import { formatDate, formatTime, MeetingListItem, statusInfo } from '@/lib/meetings';
 
@@ -100,11 +101,26 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
   }
 
   const copy = target ? meetingDeleteCopy(target) : null;
+  // An upcoming class session is cancelled with a reason, not deleted.
+  const skipping = !!target?.seriesId && new Date(target.scheduledEnd).getTime() >= Date.now();
 
   return (
     <div className="space-y-6">
+      <ReasonDialog
+        open={!!target && skipping}
+        title="Cancel this session?"
+        confirmLabel="Cancel session"
+        message={copy?.message}
+        onClose={() => setTarget(null)}
+        onConfirm={async (reason) => {
+          const t = target!;
+          await api(`/meetings/${t.id}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
+          setItems((list) => list?.filter((x) => x.id !== t.id) ?? null);
+          setTarget(null);
+        }}
+      />
       <DeleteDialog
-        open={!!target}
+        open={!!target && !skipping}
         title={copy?.title ?? ''}
         message={copy?.message}
         confirmLabel={copy?.confirm}
@@ -150,7 +166,7 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
                   <TrashButton
                     label={`Delete ${m.title}`}
                     disabled={m.status === 'LIVE'}
-                    title={m.status === 'LIVE' ? 'End the meeting before deleting it' : m.seriesId && view === 'upcoming' ? 'Skip this session' : 'Delete'}
+                    title={m.status === 'LIVE' ? 'End the meeting before deleting it' : m.seriesId && view === 'upcoming' ? 'Cancel this session' : 'Delete'}
                     onClick={() => setTarget(m)}
                   />
                 </Link>
