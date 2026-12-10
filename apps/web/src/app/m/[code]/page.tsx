@@ -280,11 +280,13 @@ export default function JoinPage() {
   const showLobby = phase.kind === 'form' || phase.kind === 'waiting';
 
   return (
-    <main className="flex min-h-dvh items-start justify-center px-3 py-4 sm:items-center sm:px-4 sm:py-10">
+    <main className="flex min-h-dvh items-start justify-center bg-night bg-[radial-gradient(90%_50%_at_50%_0%,rgba(255,122,26,0.16),transparent_70%)] px-3 py-4 sm:items-center sm:px-4 sm:py-10">
       <div className={`w-full ${showLobby ? 'max-w-4xl' : 'max-w-md'}`}>
         <div className="mb-4 flex items-center justify-center gap-3 sm:mb-6">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">NM</div>
-          <span className="text-lg font-semibold">Niklaus Meet</span>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500 text-sm font-bold text-night shadow-[0_0_24px_rgba(255,122,26,0.4)]">NM</div>
+          <span className="text-lg font-semibold text-white">
+            Niklaus <span className="text-brand-500">Meet</span>
+          </span>
         </div>
 
         {phase.kind === 'loading' && (

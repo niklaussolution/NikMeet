@@ -46,12 +46,12 @@ export function DevicePreview({
 
   return (
     <div>
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-900 sm:aspect-video">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-neutral-900 ring-1 ring-white/10 sm:aspect-video">
         {value.camOn && video ? (
           <video ref={videoEl} className="h-full w-full -scale-x-100 object-cover" muted playsInline autoPlay />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-700 text-2xl font-semibold text-white">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-brand-600 text-2xl font-semibold text-white">
               {initials || '🙂'}
             </div>
             {value.camOn && starting.video && <p className="text-sm text-slate-300">Starting camera…</p>}

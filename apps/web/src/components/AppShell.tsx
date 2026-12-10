@@ -57,12 +57,14 @@ export function AppShell({ children, allow = ['ADMIN'] }: { children: React.Reac
   return (
     <UserContext.Provider value={user}>
       <div className="min-h-screen">
-        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <header className="sticky top-0 z-20 border-b border-white/10 bg-night/95 text-white backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
             <div className="flex items-center gap-8">
               <Link href={homeFor(user.role)} className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">NM</div>
-                <span className="font-semibold">Niklaus Meet</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-night shadow-[0_0_18px_rgba(255,122,26,0.35)]">NM</div>
+                <span className="font-semibold">
+                  Niklaus <span className="text-brand-500">Meet</span>
+                </span>
               </Link>
               <nav className="flex gap-1 text-sm">
                 {NAV[user.role].map((n) => {
@@ -71,7 +73,7 @@ export function AppShell({ children, allow = ['ADMIN'] }: { children: React.Reac
                     <Link
                       key={n.href}
                       href={n.href}
-                      className={`rounded-lg px-3 py-1.5 font-medium ${active ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100'}`}
+                      className={`rounded-lg px-3 py-1.5 font-medium ${active ? 'bg-brand-500/15 text-brand-400' : 'text-neutral-300 hover:bg-white/10 hover:text-white'}`}
                     >
                       {n.label}
                     </Link>
@@ -80,11 +82,11 @@ export function AppShell({ children, allow = ['ADMIN'] }: { children: React.Reac
               </nav>
             </div>
             <div className="flex items-center gap-4 text-sm">
-              <span className="text-slate-600">
+              <span className="text-neutral-300">
                 {user.name}
-                {user.role === 'TRAINER' && <span className="ml-1.5 rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700">Trainer</span>}
+                {user.role === 'TRAINER' && <span className="ml-1.5 rounded bg-brand-500/15 px-1.5 py-0.5 text-xs font-medium text-brand-400">Trainer</span>}
               </span>
-              <button onClick={logout} className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
+              <button onClick={logout} className="rounded-lg border border-white/20 px-3 py-1.5 text-white hover:border-brand-500 hover:bg-brand-500 hover:text-night">
                 Sign out
               </button>
             </div>

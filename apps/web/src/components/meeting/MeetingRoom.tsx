@@ -174,7 +174,7 @@ export function MeetingRoom({
             top: '40%',
             transform: 'translateX(-50%)',
             zIndex: 60,
-            background: 'var(--color-brand-600, #2563eb)',
+            background: 'var(--color-brand-600, #ea5f0c)',
             color: 'white',
             padding: '0.85rem 1.4rem',
             borderRadius: '9999px',
@@ -1125,7 +1125,7 @@ function BarButton({
       {!!badge && badge > 0 && (
         <span
           key={badge}
-          className="nm-badge absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white ring-2 ring-[#0b1220]"
+          className="nm-badge absolute -right-1 -top-1 min-w-5 rounded-full bg-amber-500 px-1 text-center text-[11px] leading-5 font-semibold text-white ring-2 ring-night"
         >
           {badge}
         </span>

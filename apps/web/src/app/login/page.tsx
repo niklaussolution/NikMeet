@@ -29,15 +29,17 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-screen items-center justify-center bg-night bg-[radial-gradient(90%_60%_at_50%_0%,rgba(255,122,26,0.18),transparent_70%)] px-4 text-white">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white">NM</div>
-          <h1 className="text-2xl font-semibold">Niklaus Meet</h1>
-          <p className="mt-1 text-sm text-slate-500">Sign in to manage meetings and classes</p>
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-500 text-lg font-bold text-night shadow-[0_0_28px_rgba(255,122,26,0.45)]">NM</div>
+          <h1 className="text-2xl font-semibold">
+            Niklaus <span className="text-brand-500">Meet</span>
+          </h1>
+          <p className="mt-1 text-sm text-neutral-400">Sign in to manage meetings and classes</p>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <form onSubmit={onSubmit} className="space-y-4 rounded-2xl bg-white p-6 text-ink shadow-2xl ring-1 ring-white/10">
           <label className="block">
             <span className="mb-1 block text-sm font-medium">Email</span>
             <input

@@ -1,18 +1,25 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-brand-50: #eef4fb;
-  --color-brand-100: #d6e4f5;
-  --color-brand-500: #2563a8;
-  --color-brand-600: #1d4f8a;
-  --color-brand-700: #17406f;
-  --color-ink: #16233a;
+  /* Flame orange (Niklaus brand), on black and white. */
+  --color-brand-50: #fff4eb;
+  --color-brand-100: #ffe3cc;
+  --color-brand-200: #ffc699;
+  --color-brand-300: #ffa35c;
+  --color-brand-400: #ff8c38;
+  --color-brand-500: #ff7a1a;
+  --color-brand-600: #ea5f0c;
+  --color-brand-700: #c2490a;
+  --color-brand-800: #9a3a0f;
+  --color-brand-900: #7c3110;
+  --color-ink: #14110f;
+  --color-night: #0b0a09;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 html,
 body {
-  @apply bg-slate-50 text-ink antialiased;
+  @apply bg-neutral-50 text-ink antialiased;
 }
 
 /* Reactions float up over the video stage. */
@@ -27,27 +34,27 @@ body {
   .nm-float { animation: none; }
 }
 
-/* ---- Meeting room colours (deep navy instead of LiveKit's grey) ---- */
+/* ---- Meeting room colours (warm black and flame orange) ---- */
 .lk-room-container[data-lk-theme] {
-  --lk-bg: #0b1220;
-  --lk-bg2: #1a2436;
-  --lk-bg3: #243049;
-  --lk-bg4: #2f3d5a;
-  --lk-bg5: #3a4a6b;
-  --lk-accent-bg: #2563a8;
-  --lk-accent2: #2d6fb8;
-  --lk-accent3: #3579c4;
-  --lk-accent4: #4285cf;
+  --lk-bg: #0b0a09;
+  --lk-bg2: #1a1715;
+  --lk-bg3: #25211e;
+  --lk-bg4: #322c28;
+  --lk-bg5: #403833;
+  --lk-accent-bg: #ea5f0c;
+  --lk-accent2: #f26a14;
+  --lk-accent3: #ff7a1a;
+  --lk-accent4: #ff8c38;
   --lk-border-radius: 0.9rem;
   --lk-grid-gap: 0.6rem;
-  background: radial-gradient(120% 80% at 50% 0%, #13203a 0%, #0b1220 60%);
+  background: radial-gradient(120% 80% at 50% 0%, #241710 0%, #0b0a09 60%);
 }
 
 /* Tiles: rounded, with a clear ring on whoever is speaking. */
 [data-lk-theme] .lk-participant-tile {
   border-radius: 0.9rem;
   overflow: hidden;
-  background-color: #162036;
+  background-color: #1a1715;
 }
 [data-lk-theme] .lk-participant-tile[data-lk-speaking='true']:not([data-lk-source='screen_share']) {
   box-shadow: inset 0 0 0 3px #34d399;
@@ -77,7 +84,7 @@ body {
 [data-lk-theme] .nm-ctl[data-lk-enabled='false']:not([data-lk-source='screen_share']) { background-color: #dc2626; color: #fff; }
 [data-lk-theme] .nm-ctl[data-lk-enabled='false']:not([data-lk-source='screen_share']):hover { background-color: #b91c1c; }
 [data-lk-theme] .nm-ctl[aria-pressed='true']:not([data-lk-source]),
-[data-lk-theme] .nm-ctl[data-lk-enabled='true'][data-lk-source='screen_share'] { background-color: #2563a8; }
+[data-lk-theme] .nm-ctl[data-lk-enabled='true'][data-lk-source='screen_share'] { background-color: #ea5f0c; }
 [data-lk-theme] .nm-ctl svg { flex-shrink: 0; }
 .nm-ctl-label { display: none; }
 @media (min-width: 1024px) {
@@ -185,7 +192,7 @@ body {
 
 /* Camera off: a soft background and a big initials avatar instead of LiveKit's grey figure. */
 [data-lk-theme] .lk-participant-placeholder {
-  background: radial-gradient(circle at 50% 38%, #233457 0%, #141e33 70%);
+  background: radial-gradient(circle at 50% 38%, #3a2a20 0%, #171310 70%);
 }
 [data-lk-theme] .lk-participant-placeholder svg { display: none; }
 .nm-avatar-wrap { opacity: 0; transition: opacity 0.25s ease; }
