@@ -25,7 +25,21 @@ import { ChatPanel, PanelShell, ParticipantPeoplePanel, StaffPeoplePanel } from 
 import { RoomApi, RoomApiContext, useAttributeMap, useChat, useMyRole, useRoomApi, useRoomState, useRoster, type ChatMessage } from './roomHooks';
 import { AUDIO, IS_PHONE, VIDEO, deviceErrorText } from './useLocalMedia';
 import { FaHand } from 'react-icons/fa6';
-import { FiClipboard, FiCornerUpLeft, FiLock, FiMessageSquare, FiMic, FiMicOff, FiMoreHorizontal, FiUsers, FiVideo, FiVideoOff, FiX } from 'react-icons/fi';
+import {
+  FiCheck,
+  FiChevronUp,
+  FiClipboard,
+  FiCornerUpLeft,
+  FiLock,
+  FiMessageSquare,
+  FiMic,
+  FiMicOff,
+  FiMoreHorizontal,
+  FiUsers,
+  FiVideo,
+  FiVideoOff,
+  FiX,
+} from 'react-icons/fi';
 import { MdCallEnd, MdOutlineCameraswitch, MdScreenShare, MdStopScreenShare } from 'react-icons/md';
 import { HandsQueue } from './HandsQueue';
 import {
@@ -533,14 +547,7 @@ function RoomLayout({
                   off={<FiMicOff aria-hidden />}
                   onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
                 />
-                <MediaToggle
-                  source={Track.Source.Camera}
-                  label="Camera"
-                  spoken="Camera"
-                  on={<FiVideo aria-hidden />}
-                  off={<FiVideoOff aria-hidden />}
-                  onDeviceError={(e) => notify(deviceErrorText(e, 'video'))}
-                />
+                <CameraButton notify={notify} onDeviceError={(e) => notify(deviceErrorText(e, 'video'))} />
                 {canScreenShare && (
                   <MediaToggle
                     source={Track.Source.ScreenShare}
@@ -916,6 +923,122 @@ function MediaToggle({
       <span className="text-lg leading-none">{enabled ? on : off}</span>
       <span className="nm-ctl-label">{label}</span>
     </button>
+  );
+}
+
+type Facing = 'user' | 'environment';
+const LONG_PRESS_MS = 450;
+
+/**
+ * Camera on/off. Press and hold (or right-click) for a pop-up to pick the
+ * front or back camera; picking one also turns the camera on.
+ */
+function CameraButton({ notify, onDeviceError }: { notify: (t: string) => void; onDeviceError: (e: Error) => void }) {
+  const { buttonProps, enabled } = useTrackToggle({ source: Track.Source.Camera, onDeviceError } as Parameters<typeof useTrackToggle>[0]);
+  const { localParticipant } = useLocalParticipant();
+  const [menu, setMenu] = useState(false);
+  const [facing, setFacing] = useState<Facing | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = useRef(false);
+
+  const camTrack = () => localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
+
+  function openMenu() {
+    const t = camTrack();
+    const f = t ? facingModeFromLocalTrack(t).facingMode : undefined;
+    setFacing(f === 'environment' ? 'environment' : f === 'user' ? 'user' : null);
+    setMenu(true);
+    navigator.vibrate?.(15);
+  }
+  function startPress() {
+    held.current = false;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      held.current = true;
+      openMenu();
+    }, LONG_PRESS_MS);
+  }
+  function endPress() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }
+  useEffect(() => endPress, []);
+
+  async function pick(f: Facing) {
+    setMenu(false);
+    try {
+      const t = camTrack();
+      if (t && enabled) await t.restartTrack({ facingMode: f });
+      else await localParticipant.setCameraEnabled(true, { facingMode: f });
+      setFacing(f);
+    } catch (e) {
+      notify(f === 'environment' ? 'Could not open the back camera on this device.' : 'Could not open the front camera.');
+      if (e instanceof Error) console.warn(e);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <button
+        {...buttonProps}
+        onClick={(e) => {
+          // A long press opened the camera pop-up: do not also turn the camera on or off.
+          if (held.current) {
+            held.current = false;
+            return;
+          }
+          buttonProps.onClick?.(e);
+        }}
+        onPointerDown={startPress}
+        onPointerUp={endPress}
+        onPointerLeave={endPress}
+        onPointerCancel={endPress}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          endPress();
+          held.current = false;
+          openMenu();
+        }}
+        className="lk-button nm-ctl relative select-none [-webkit-touch-callout:none]"
+        aria-label="Camera"
+        aria-haspopup="menu"
+        title={`Camera ${enabled ? 'on' : 'off'} · hold for front/back camera`}
+      >
+        <span className="text-lg leading-none">{enabled ? <FiVideo aria-hidden /> : <FiVideoOff aria-hidden />}</span>
+        <span className="nm-ctl-label">Camera</span>
+        <FiChevronUp className="pointer-events-none absolute right-0.5 top-0.5 text-[10px] opacity-60" aria-hidden />
+      </button>
+      {menu && (
+        <>
+          <button className="fixed inset-0 z-40 cursor-default" aria-label="Close camera menu" onClick={() => setMenu(false)} />
+          <div
+            role="menu"
+            aria-label="Choose camera"
+            className="nm-menu-up absolute bottom-full left-1/2 z-50 mb-3 w-56 -translate-x-1/2 overflow-hidden rounded-3xl bg-white py-1 text-sm text-ink shadow-2xl"
+          >
+            <p className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-slate-400">Camera</p>
+            {(
+              [
+                ['user', 'Front camera'],
+                ['environment', 'Back camera'],
+              ] as const
+            ).map(([f, label]) => (
+              <button
+                key={f}
+                role="menuitemradio"
+                aria-checked={enabled && facing === f}
+                onClick={() => void pick(f)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
+              >
+                <MdOutlineCameraswitch className={`text-lg ${f === 'environment' ? 'scale-x-[-1]' : ''} text-slate-500`} aria-hidden />
+                <span className="flex-1">{label}</span>
+                {enabled && facing === f && <FiCheck className="text-brand-600" aria-hidden />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
