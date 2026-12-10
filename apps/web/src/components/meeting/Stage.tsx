@@ -4,7 +4,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   CarouselLayout,
   FocusLayoutContainer,
-  GridLayout,
   ParticipantTile,
   TrackRefContext,
   VideoTrack,
@@ -14,6 +13,8 @@ import {
   useRoomContext,
   useSpeakingParticipants,
   useTracks,
+  useGridLayout,
+  usePagination,
   type TrackReferenceOrPlaceholder,
 } from '@livekit/components-react';
 import { RoomEvent, Track, type Participant } from 'livekit-client';
@@ -21,7 +22,7 @@ import { useMyRole, useRoomApi, useRoomState } from './roomHooks';
 import { IS_PHONE } from './useLocalMedia';
 import { AnnotationLayer } from './Annotation';
 import { FaHand } from 'react-icons/fa6';
-import { FiVideoOff, FiX } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiVideoOff, FiX } from 'react-icons/fi';
 import { MdOutlinePushPin, MdPushPin } from 'react-icons/md';
 
 // ------------------------------------------------------------------- pins
@@ -164,10 +165,67 @@ export function Stage() {
       </div>
     );
   }
+  return <CentredGrid tracks={tracks} />;
+}
+
+/**
+ * LiveKit's grid sizes plus 2×2 and 2×3 for phones held upright, so a class
+ * on a phone shows six people a page instead of two.
+ */
+const GRID = [
+  { columns: 1, rows: 1 },
+  { columns: 1, rows: 2, orientation: 'portrait' as const },
+  { columns: 2, rows: 1, orientation: 'landscape' as const },
+  { columns: 2, rows: 2, minWidth: 300 },
+  { columns: 2, rows: 3, minWidth: 300, orientation: 'portrait' as const },
+  { columns: 3, rows: 3, minWidth: 700 },
+  { columns: 4, rows: 4, minWidth: 960 },
+  { columns: 5, rows: 5, minWidth: 1100 },
+];
+
+/**
+ * Everyone in a grid sized to the window (LiveKit's layout rules), with a
+ * short last row centred instead of hanging on the left. Pages when there
+ * are more people than fit.
+ */
+function CentredGrid({ tracks }: { tracks: TrackReferenceOrPlaceholder[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { layout } = useGridLayout(box as React.RefObject<HTMLDivElement>, tracks.length, { gridLayouts: GRID });
+  const page = usePagination(layout.maxTiles, tracks);
+  const cols = layout.columns;
+  const rows = Math.max(1, Math.min(layout.rows, Math.ceil(page.tracks.length / cols)));
+  const gap = '0.6rem';
   return (
-    <GridLayout tracks={tracks} style={{ height: '100%' }}>
-      <Tile />
-    </GridLayout>
+    <div className="relative h-full">
+      <div ref={box} className="flex h-full flex-wrap content-center justify-center" style={{ gap }}>
+        {page.tracks.map((t) => (
+          <div
+            key={`${t.participant.identity}:${t.source}`}
+            style={{
+              width: `calc((100% - ${cols - 1} * ${gap}) / ${cols})`,
+              height: `calc((100% - ${rows - 1} * ${gap}) / ${rows})`,
+            }}
+          >
+            <TrackRefContext.Provider value={t}>
+              <Tile />
+            </TrackRefContext.Provider>
+          </div>
+        ))}
+      </div>
+      {page.totalPageCount > 1 && (
+        <div className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 p-1 text-sm text-white ring-1 ring-white/10 backdrop-blur">
+          <button type="button" onClick={page.prevPage} disabled={page.currentPage <= 1} aria-label="Previous people" className="rounded-full p-1.5 hover:bg-white/15 disabled:opacity-30">
+            <FiChevronLeft aria-hidden />
+          </button>
+          <span className="px-1 tabular-nums">
+            {page.currentPage} / {page.totalPageCount}
+          </span>
+          <button type="button" onClick={page.nextPage} disabled={page.currentPage >= page.totalPageCount} aria-label="More people" className="rounded-full p-1.5 hover:bg-white/15 disabled:opacity-30">
+            <FiChevronRight aria-hidden />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -233,15 +291,16 @@ export function Tile() {
   );
 }
 
+// Warm colours in the Niklaus orange family, so the room reads as one brand.
 const AVATAR_COLOURS = [
-  'from-sky-400 to-indigo-600',
-  'from-fuchsia-400 to-purple-600',
-  'from-emerald-400 to-teal-600',
-  'from-amber-400 to-orange-600',
-  'from-rose-400 to-pink-600',
-  'from-cyan-400 to-blue-600',
-  'from-lime-400 to-green-600',
-  'from-violet-400 to-indigo-700',
+  'from-brand-400 to-brand-700',
+  'from-amber-400 to-orange-700',
+  'from-rose-400 to-red-700',
+  'from-stone-400 to-stone-700',
+  'from-orange-300 to-brand-600',
+  'from-red-400 to-rose-800',
+  'from-yellow-400 to-amber-700',
+  'from-neutral-500 to-neutral-800',
 ];
 
 function initials(name: string) {

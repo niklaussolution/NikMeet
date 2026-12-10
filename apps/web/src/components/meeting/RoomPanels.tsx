@@ -19,14 +19,17 @@ export function PanelShell({ title, onClose, extra, children }: { title: string;
     <aside
       aria-label={title}
       // Phones: covers the call (back with ✕). Wider screens: a column beside the video.
-      className="nm-sheet absolute inset-x-0 bottom-0 top-2 z-40 flex flex-col overflow-hidden rounded-t-3xl bg-white text-sm text-ink shadow-[0_-12px_40px_rgba(0,0,0,0.45)] md:static md:z-auto md:w-80 md:shrink-0 md:rounded-none md:border-l md:border-slate-200 md:shadow-none"
+      className="nm-sheet absolute inset-x-0 bottom-0 top-2 z-40 flex flex-col overflow-hidden rounded-t-3xl bg-white text-sm text-ink shadow-[0_-12px_40px_rgba(0,0,0,0.45)] md:static md:z-auto md:my-3 md:mr-3 md:w-[22rem] md:shrink-0 md:rounded-2xl md:shadow-[0_20px_50px_rgba(0,0,0,0.55)] md:ring-1 md:ring-white/10"
     >
       {/* Phones: a grab handle, like a bottom sheet. */}
       <div className="flex justify-center pt-2 md:hidden" aria-hidden>
         <span className="h-1.5 w-10 rounded-full bg-slate-300" />
       </div>
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-        <h2 className="text-base font-semibold">{title}</h2>
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <span className="h-4 w-1 rounded-full bg-brand-500" aria-hidden />
+          {title}
+        </h2>
         <div className="flex items-center gap-3">
           {extra}
           <button onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100 md:p-1.5">

@@ -604,13 +604,13 @@ function RoomLayout({
               />
             </div>
             <div
-              className={`flex justify-center px-2 ${immersive ? `${floating('bottom')} pt-10` : 'pt-1'}`}
+              className={`nm-dock-area flex justify-center px-2 ${immersive ? `${floating('bottom')} pt-10` : 'pt-1'}`}
               style={{
                 paddingBottom: 'max(0.6rem, env(safe-area-inset-bottom))',
               }}
               onPointerDown={immersive ? showControls : undefined}
             >
-              <div className="nm-dock nm-dock-inner flex items-center gap-1 rounded-full p-1.5 sm:gap-2 sm:p-2">
+              <div className="nm-dock nm-dock-inner flex items-center gap-1 rounded-[1.4rem] p-1.5 sm:gap-1.5 sm:p-2">
                 <MediaToggle
                   source={Track.Source.Microphone}
                   label="Mic"
@@ -633,10 +633,12 @@ function RoomLayout({
                     }
                   />
                 )}
+                <span className="nm-sep" aria-hidden />
                 <HandButton notify={notify} />
                 <div className="hidden sm:block">
                   <ReactionPicker />
                 </div>
+                <span className="nm-sep" aria-hidden />
                 <BarButton label="Chat" active={panel === 'chat'} onClick={() => toggle('chat')} badge={chat.unread}>
                   <FiMessageSquare className="text-lg" aria-hidden />
                 </BarButton>
@@ -678,6 +680,7 @@ function RoomLayout({
                   ]}
                   badge={staff ? qa.open : polls.waiting}
                 />
+                <span className="nm-sep" aria-hidden />
                 <DisconnectButton className="nm-ctl nm-leave" aria-label="Leave meeting">
                   <MdCallEnd className="text-xl" aria-hidden />
                   <span className="nm-ctl-label">Leave</span>
