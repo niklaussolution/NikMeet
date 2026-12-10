@@ -4,13 +4,112 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
-import { Button } from '@/components/ui';
+import { FiUserPlus } from 'react-icons/fi';
+import { Button, Modal, inputClass } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { ClassStudents } from '@/components/ClassStudents';
 import { PastSessions } from '@/components/PastSessions';
 import { DeleteDialog } from '@/components/DeleteDialog';
+import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import { api } from '@/lib/api';
-import { describeMonths, describeSeries, isScheduled, formatDateTime, formatTime, SeriesDetail, statusInfo } from '@/lib/meetings';
+import {
+  describeMonths,
+  describeSeries,
+  isHackathon,
+  isScheduled,
+  formatDate,
+  formatDateTime,
+  formatHm,
+  formatTime,
+  SeriesDetail,
+  statusInfo,
+  todayYmd,
+  toLocalInput,
+} from '@/lib/meetings';
+
+type UpcomingSession = SeriesDetail['upcomingSessions'][number];
+
+/** Pick a new day (and time) for one upcoming session. */
+function RescheduleDialog({
+  session,
+  defaultTime,
+  onClose,
+  onDone,
+}: {
+  session: UpcomingSession | null;
+  defaultTime: string;
+  onClose: () => void;
+  onDone: (msg: string) => void;
+}) {
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState(defaultTime);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    const local = toLocalInput(session.scheduledStart);
+    setDate(local.slice(0, 10));
+    setTime(local.slice(11, 16));
+    setError(null);
+    setBusy(false);
+  }, [session]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ pushedBack: number; endDate: string | null }>(`/meetings/${session!.id}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify({ date, time }),
+      });
+      const moved = `Session moved to ${formatDate(`${date}T${time}`)}, ${formatHm(time)}.`;
+      const pushed = r.pushedBack
+        ? ` ${r.pushedBack} later session${r.pushedBack === 1 ? ' was' : 's were'} moved back by one class day.`
+        : '';
+      const ends = r.endDate ? ` The class now ends on ${formatDate(`${r.endDate}T12:00`)}.` : '';
+      onDone(moved + pushed + ends);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reschedule');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open={!!session} title="Reschedule session" onClose={() => !busy && onClose()}>
+      {session && (
+        <form onSubmit={save} className="space-y-4 text-sm">
+          <p className="text-slate-600">
+            Now: <b>{formatDateTime(session.scheduledStart)}</b>
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block font-medium text-ink">New date</span>
+              <input type="date" className={inputClass} value={date} min={todayYmd()} onChange={(e) => setDate(e.target.value)} required />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-medium text-ink">Time</span>
+              <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} required />
+            </label>
+          </div>
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+            If that day already has a session, it and the sessions after it each move back by one class day, and the class ends one class day later.
+          </p>
+          {error && <p className="text-red-600">{error}</p>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !date || !time}>
+              {busy ? 'Moving…' : 'Reschedule'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
 
 export default function ClassPage() {
   return (
@@ -30,6 +129,9 @@ function ClassView() {
   const [s, setS] = useState<SeriesDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [moving, setMoving] = useState<UpcomingSession | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<SeriesDetail>(`/series/${id}`)
@@ -164,23 +266,69 @@ function ClassView() {
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             {s.upcomingSessions.map((m) => {
               const st = statusInfo(m);
+              const canMove = s.isActive && m.status === 'SCHEDULED' && new Date(m.scheduledStart).getTime() > Date.now();
               return (
-                <Link
-                  key={m.id}
-                  href={`/meetings/${m.id}`}
-                  className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-sm last:border-0 hover:bg-slate-50"
-                >
-                  <span>
-                    {formatDateTime(m.scheduledStart)} – {formatTime(m.scheduledEnd)}
-                  </span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
-                </Link>
+                <div key={m.id} className="flex items-center gap-2 border-b border-slate-100 pr-2 text-sm last:border-0 hover:bg-slate-50">
+                  <Link href={`/meetings/${m.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {formatDateTime(m.scheduledStart)} – {formatTime(m.scheduledEnd)}
+                      {isHackathon(m.scheduledStart) && (
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">Hackathon</span>
+                      )}
+                    </span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                  </Link>
+                  {canMove && (
+                    <button
+                      type="button"
+                      onClick={() => setMoving(m)}
+                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50"
+                    >
+                      Reschedule
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
         )}
         <p className="mt-2 text-xs text-slate-500">Sessions are created automatically two weeks ahead.</p>
+        {notice && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
+        {s.isActive && (
+          <div className="mt-4">
+            {adding ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <h3 className="mb-3 font-semibold">Add students to {s.title}</h3>
+                <AddParticipantsForm
+                  classes={[]}
+                  endpoint={`/participants/class/${s.id}`}
+                  noun="student"
+                  onCancel={() => setAdding(false)}
+                  onSaved={(msg) => {
+                    setAdding(false);
+                    setNotice(msg);
+                    load();
+                  }}
+                />
+              </div>
+            ) : (
+              <Button variant="secondary" onClick={() => setAdding(true)}>
+                <FiUserPlus aria-hidden /> Add students
+              </Button>
+            )}
+          </div>
+        )}
       </section>
+      <RescheduleDialog
+        session={moving}
+        defaultTime={s.startTimeLocal}
+        onClose={() => setMoving(null)}
+        onDone={(msg) => {
+          setMoving(null);
+          setNotice(msg);
+          load();
+        }}
+      />
 
       {s.description && <p className="mt-6 whitespace-pre-line text-slate-700">{s.description}</p>}
 

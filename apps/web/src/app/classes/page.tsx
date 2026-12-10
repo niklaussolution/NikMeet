@@ -7,7 +7,7 @@ import { Button } from '@/components/ui';
 import { CopyLink } from '@/components/CopyLink';
 import { DeleteDialog, TrashButton } from '@/components/DeleteDialog';
 import { api } from '@/lib/api';
-import { describeDays, describeMonths, describeTimes, formatDateTime, isScheduled, SeriesListItem } from '@/lib/meetings';
+import { describeDays, describeTimes, formatDateTime, isScheduled, monthLabel, monthOf, SeriesListItem } from '@/lib/meetings';
 
 /** Trainer's home: their recurring classes. */
 export default function ClassesPage() {
@@ -97,8 +97,10 @@ function ClassesList() {
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt className="text-slate-500">Days</dt>
               <dd className="text-slate-700">{describeDays(s.daysOfWeek)}</dd>
-              <dt className="text-slate-500">Months</dt>
-              <dd className="text-slate-700">{describeMonths(s)}</dd>
+              <dt className="text-slate-500">Starts</dt>
+              <dd className="text-slate-700">{monthLabel(monthOf(s.startDate))}</dd>
+              <dt className="text-slate-500">Ends</dt>
+              <dd className="text-slate-700">{s.endDate ? monthLabel(monthOf(s.endDate)) : 'When stopped'}</dd>
               <dt className="text-slate-500">Time</dt>
               <dd className="text-slate-700">{describeTimes(s)}</dd>
               <dt className="text-slate-500">Students</dt>

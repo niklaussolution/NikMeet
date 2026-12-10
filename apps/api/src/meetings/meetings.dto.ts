@@ -221,6 +221,16 @@ export class ListMeetingsQuery {
   pageSize?: number = 30;
 }
 
+/** Moves an upcoming class session to another day (and time). */
+export class RescheduleDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Choose a date.' })
+  date: string;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Choose a time.' })
+  time?: string;
+}
+
 /** One person typed in by the admin for a meeting. */
 export class FeedPersonDto {
   @IsString()

@@ -61,6 +61,17 @@ export class ParticipantsController {
     return this.participants.addMany(dto.rows, user);
   }
 
+  /** Adds students straight into one of the trainer's classes (a student already on the list is moved into it). */
+  @Post('class/:seriesId')
+  @HttpCode(200)
+  addToClass(@Param('seriesId', ParseUUIDPipe) seriesId: string, @Body() dto: AddManyDto, @CurrentUser() user: SessionUser) {
+    return this.participants.addMany(
+      dto.rows.map((r) => ({ ...r, seriesId })),
+      user,
+      { moveExisting: true },
+    );
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.participants.get(id, scopeOf(user));

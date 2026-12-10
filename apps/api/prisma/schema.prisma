@@ -143,6 +143,8 @@ model Meeting {
 
   scheduledStart DateTime?
   scheduledEnd   DateTime?
+  /// Class sessions: the slot it was generated for (kept when rescheduled).
+  slotStart      DateTime?
   startedAt      DateTime?
   endedAt        DateTime?
 
@@ -165,6 +167,7 @@ model Meeting {
   messages   ChatMessage[]
 
   @@unique([seriesId, scheduledStart]) // one session per series slot (idempotent generation)
+  @@index([seriesId, slotStart])
   @@index([hostId, scheduledStart])
   @@index([status, scheduledStart])
 }

@@ -6,13 +6,17 @@ import { SessionUser, scopeOf } from '../auth/auth.service';
 import { generateJoinCode } from './join-code';
 import { addDaysYmd, dayOfWeek, isValidTimeZone, ymdInZone, zonedToUtc } from './timezone';
 import { placeInClass } from './batch';
-import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { AddPeopleDto, RescheduleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MAX_COHOSTS } from './cohosts';
 import { isValidEmail, isValidMobile, normalizeEmail, normalizeMobile, normalizeName } from '../participants/normalize';
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 /** How far ahead recurring sessions are materialised. */
 const SERIES_HORIZON_DAYS = 14;
+
+/** "HH:mm" of an instant in a time zone. */
+const ymdTime = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(at);
 /** A scheduled start may be at most this far in the past (clock skew / slow form). */
 const PAST_GRACE_MS = 5 * 60 * 1000;
 
@@ -721,8 +725,95 @@ export class MeetingsService {
   }
 
   /**
+   * Moves an upcoming class session to another day. If that day already has a
+   * session, it moves back to the next class day, and so on: every later
+   * session shifts by one class day and the class ends one class day later.
+   */
+  async rescheduleSession(id: string, dto: RescheduleDto, actor: SessionUser) {
+    const m = await this.prisma.meeting.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        seriesId: true,
+        status: true,
+        scheduledStart: true,
+        scheduledEnd: true,
+        slotStart: true,
+        _count: { select: { attendees: true } },
+      },
+    });
+    if (!m?.seriesId) throw new NotFoundException('Class session not found');
+    await this.assertSeries(m.seriesId, actor);
+    if (m.status !== MeetingStatus.SCHEDULED || m._count.attendees > 0) throw new BadRequestException('Only an upcoming session that has not started can be rescheduled.');
+    const s = await this.prisma.meetingSeries.findUniqueOrThrow({ where: { id: m.seriesId } });
+    if (!s.isActive) throw new BadRequestException('This class has been stopped.');
+    if (!s.daysOfWeek.length) throw new BadRequestException('Set the class schedule first.');
+
+    const tz = s.timezone;
+    const duration = m.scheduledEnd && m.scheduledStart ? m.scheduledEnd.getTime() - m.scheduledStart.getTime() : s.durationMinutes * 60000;
+    const time = dto.time ?? s.startTimeLocal;
+    const newStart = zonedToUtc(dto.date, time, tz);
+    if (Number.isNaN(newStart.getTime())) throw new BadRequestException('Choose a valid date.');
+    if (newStart.getTime() <= Date.now()) throw new BadRequestException('Choose a date and time in the future.');
+    const fromDay = ymdInZone(m.scheduledStart!, tz);
+    if (dto.date === fromDay && time === ymdTime(m.scheduledStart!, tz)) throw new BadRequestException('The session is already at that time.');
+
+    // Sessions on or after the new day, to push back one class day each while they collide.
+    const later = await this.prisma.meeting.findMany({
+      where: { seriesId: s.id, id: { not: m.id }, status: { not: MeetingStatus.CANCELLED }, scheduledStart: { gte: zonedToUtc(dto.date, '00:00', tz) } },
+      orderBy: { scheduledStart: 'asc' },
+      select: { id: true, status: true, scheduledStart: true, scheduledEnd: true, _count: { select: { attendees: true } } },
+    });
+    const nextClassDay = (ymd: string) => {
+      let d = addDaysYmd(ymd, 1);
+      while (!s.daysOfWeek.includes(dayOfWeek(d))) d = addDaysYmd(d, 1);
+      return d;
+    };
+    const moves: { id: string; start: Date; end: Date; day: string }[] = [];
+    let day = dto.date;
+    for (const x of later) {
+      if (ymdInZone(x.scheduledStart!, tz) !== day) break;
+      if (x.status !== MeetingStatus.SCHEDULED || x._count.attendees > 0)
+        throw new BadRequestException('A session on that day has already started, so the sessions cannot be moved back. Choose another day.');
+      day = nextClassDay(day);
+      const start = zonedToUtc(day, s.startTimeLocal, tz);
+      moves.push({ id: x.id, start, end: new Date(start.getTime() + (x.scheduledEnd!.getTime() - x.scheduledStart!.getTime())), day });
+    }
+
+    // The class keeps its number of sessions. The day the last moved session lands on
+    // (or the new day itself, when nothing moved) may be a class day whose session has
+    // not been generated yet: the generator then skips it, so the class gets one more
+    // class day at the end. A session pushed past the last day also extends the class.
+    const endYmd = s.endDate?.toISOString().slice(0, 10) ?? null;
+    const startYmd = s.startDate.toISOString().slice(0, 10);
+    const landing = moves.length ? moves[moves.length - 1].day : dto.date;
+    let newEnd: string | null = null;
+    if (endYmd) {
+      if (landing > endYmd) newEnd = moves.length ? landing : null;
+      else if (landing >= startYmd && s.daysOfWeek.includes(dayOfWeek(landing))) {
+        const made = await this.prisma.meeting.count({ where: { seriesId: s.id, slotStart: zonedToUtc(landing, s.startTimeLocal, tz) } });
+        if (!made) newEnd = nextClassDay(endYmd);
+      }
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // Latest first, so no two sessions share a start time on the way.
+      for (const mv of [...moves].reverse()) {
+        await tx.meeting.update({ where: { id: mv.id }, data: { scheduledStart: mv.start, scheduledEnd: mv.end } });
+      }
+      await tx.meeting.update({
+        where: { id: m.id },
+        data: { scheduledStart: newStart, scheduledEnd: new Date(newStart.getTime() + duration), slotStart: m.slotStart ?? m.scheduledStart },
+      });
+      if (newEnd) await tx.meetingSeries.update({ where: { id: s.id }, data: { endDate: new Date(`${newEnd}T00:00:00Z`) } });
+    });
+    await this.audit(actor, 'session.reschedule', 'meeting', m.id, { from: m.scheduledStart, to: newStart, pushedBack: moves.length, newEnd });
+    return { rescheduled: true, pushedBack: moves.length, endDate: newEnd };
+  }
+
+  /**
    * Creates any missing sessions for the next SERIES_HORIZON_DAYS days.
-   * Idempotent: the (seriesId, scheduledStart) unique key prevents duplicates.
+   * Idempotent: a slot that already had a session made for it (slotStart), or
+   * whose day already holds a moved session, is not created again.
    */
   async ensureSeriesSessions(seriesId: string) {
     const s = await this.prisma.meetingSeries.findUnique({
@@ -747,13 +838,21 @@ export class MeetingsService {
     }
     if (!slots.length) return;
 
+    // A slot is done when a session was made for it (even if moved or cancelled since),
+    // or when a rescheduled session already sits on that day.
     const existing = await this.prisma.meeting.findMany({
-      where: { seriesId, scheduledStart: { in: slots } },
-      select: { scheduledStart: true },
+      where: {
+        seriesId,
+        OR: [{ slotStart: { in: slots } }, { scheduledStart: { gte: slots[0], lt: new Date(slots[slots.length - 1].getTime() + 86_400_000) } }],
+      },
+      select: { scheduledStart: true, slotStart: true, status: true },
     });
-    const have = new Set(existing.map((e) => e.scheduledStart!.getTime()));
+    const have = new Set(existing.flatMap((e) => [e.slotStart?.getTime(), e.scheduledStart?.getTime()]).filter((t): t is number => t !== undefined));
+    const busyDays = new Set(
+      existing.filter((e) => e.status !== MeetingStatus.CANCELLED && e.scheduledStart).map((e) => ymdInZone(e.scheduledStart!, s.timezone)),
+    );
 
-    for (const start of slots.filter((x) => !have.has(x.getTime()))) {
+    for (const start of slots.filter((x) => !have.has(x.getTime()) && !busyDays.has(ymdInZone(x, s.timezone)))) {
       const id = randomUUID();
       try {
         await this.prisma.meeting.create({
@@ -768,6 +867,7 @@ export class MeetingsService {
             roomName: `nm-${id}`,
             scheduledStart: start,
             scheduledEnd: new Date(start.getTime() + s.durationMinutes * 60000),
+            slotStart: start,
             waitingRoomEnabled: s.waitingRoomEnabled,
             chatEnabled: s.chatEnabled,
             screenShareEnabled: s.screenShareEnabled,

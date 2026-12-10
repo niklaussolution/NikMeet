@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard, CurrentUser, UserRoles } from '../auth/auth.guard';
 import type { SessionUser } from '../auth/auth.service';
-import { AddPeopleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, SetCohostDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
+import { AddPeopleDto, RescheduleDto, CreateMeetingDto, CreateSeriesDto, ListMeetingsQuery, SetCohostDto, UpdateMeetingDto, UpdateSeriesDto } from './meetings.dto';
 import { MeetingsService } from './meetings.service';
 import { JOIN_CODE_RE } from './join-code';
 
@@ -47,6 +47,14 @@ export class MeetingsController {
   @UserRoles('ADMIN', 'TRAINER')
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: SessionUser) {
     return this.meetings.deleteMeeting(id, user);
+  }
+
+  /** Trainer: move an upcoming class session to another day (later sessions shift back if needed). */
+  @Post(':id/reschedule')
+  @HttpCode(200)
+  @UserRoles('TRAINER')
+  reschedule(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RescheduleDto, @CurrentUser() user: SessionUser) {
+    return this.meetings.rescheduleSession(id, dto, user);
   }
 
   @Post(':id/regenerate-link')

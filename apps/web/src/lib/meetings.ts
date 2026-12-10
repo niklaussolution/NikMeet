@@ -129,6 +129,9 @@ export function statusInfo(m: Pick<MeetingListItem, 'status' | 'scheduledStart' 
   return { label: 'Scheduled', cls: 'bg-brand-50 text-brand-600' };
 }
 
+/** Saturday class sessions are hackathons. */
+export const isHackathon = (iso: string) => new Date(iso).getDay() === 6;
+
 /** Value for <input type="datetime-local"> from an ISO string or Date. */
 export function toLocalInput(d: Date | string): string {
   const dt = typeof d === 'string' ? new Date(d) : d;
