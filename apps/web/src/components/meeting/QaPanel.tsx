@@ -20,12 +20,17 @@ export interface Question {
   createdAt: string;
 }
 
+/** What the server says happened, for pop-ups. */
+export type QaEvent =
+  | { kind: 'asked'; id: string; name: string; body: string }
+  | { kind: 'answered'; id: string; question: string; answer: string; by: string; askerId: string | null };
+
 /** Questions of this meeting, refreshed when the server pings the "qa" topic. */
-export function useQuestions(onAsked?: () => void) {
+export function useQuestions(onEvent?: (e: QaEvent) => void) {
   const api = useRoomApi();
   const [questions, setQuestions] = useState<Question[] | null>(null);
-  const askedRef = useRef(onAsked);
-  askedRef.current = onAsked;
+  const eventRef = useRef(onEvent);
+  eventRef.current = onEvent;
   const load = useCallback(() => {
     api
       .call<Question[]>('/qa')
@@ -37,7 +42,17 @@ export function useQuestions(onAsked?: () => void) {
   useDataChannel('qa', (msg) => {
     if (msg.from) return; // only the server
     try {
-      if (JSON.parse(new TextDecoder().decode(msg.payload)).asked) askedRef.current?.();
+      const m = JSON.parse(new TextDecoder().decode(msg.payload));
+      if (typeof m.asked === 'string') eventRef.current?.({ kind: 'asked', id: m.asked, name: String(m.name ?? ''), body: String(m.body ?? '') });
+      if (typeof m.answered === 'string')
+        eventRef.current?.({
+          kind: 'answered',
+          id: m.answered,
+          question: String(m.question ?? ''),
+          answer: String(m.answer ?? ''),
+          by: String(m.by ?? ''),
+          askerId: typeof m.askerId === 'string' ? m.askerId : null,
+        });
     } catch {
       /* ignore */
     }

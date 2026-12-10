@@ -60,7 +60,7 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
         </p>
       ) : (
         <div className="max-h-[28rem] overflow-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
+          <table className="nm-stack w-full text-left text-sm">
             <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
@@ -78,12 +78,12 @@ export function MeetingPeople({ meetingId, people, canEdit, onChanged }: { meeti
                     {p.isActive === false && <span className="ml-2 text-xs font-normal text-slate-400">(inactive)</span>}
                   </td>
                   <td className="px-4 py-2 text-slate-600">{p.email}</td>
-                  <td className="px-4 py-2 text-slate-600">{p.mobile || '—'}</td>
+                  <td className="px-4 py-2 text-slate-600" data-label="Mobile">{p.mobile || '—'}</td>
                   <td className="px-4 py-2">
                     <CohostBadge on={!!p.isCohost} />
                   </td>
                   {canEdit && (
-                    <td className="px-2 py-1.5 text-right">
+                    <td className="nm-actions px-2 py-1.5 text-right">
                       <ActionMenu
                         label={`Options for ${p.name}`}
                         disabled={busy === p.id}

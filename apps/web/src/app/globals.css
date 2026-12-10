@@ -87,7 +87,8 @@ body {
 [data-lk-theme] .nm-ctl[data-lk-enabled='true'][data-lk-source='screen_share'] { background-color: #ea5f0c; }
 [data-lk-theme] .nm-ctl svg { flex-shrink: 0; }
 .nm-ctl-label { display: none; }
-@media (min-width: 1024px) {
+/* Words under the icons only where all the buttons still fit in one row. */
+@media (min-width: 1440px) {
   .nm-ctl-label { display: inline; }
 }
 @media (max-width: 639px) {
@@ -217,4 +218,25 @@ body {
   .nm-dock, .nm-topbar, .nm-menu-up, .nm-menu-down, .nm-toast, .nm-wave, .nm-badge, .nm-sheet,
   .nm-tile, [data-lk-theme] .lk-participant-tile,
   .nm-avatar::before, .nm-avatar::after { animation: none !important; }
+}
+
+/* ================= Tables on phones: each row becomes a small card ================= */
+@media (max-width: 639px) {
+  table.nm-stack thead { display: none; }
+  table.nm-stack,
+  table.nm-stack tbody,
+  table.nm-stack tr,
+  table.nm-stack td { display: block; width: 100%; }
+  table.nm-stack tr { position: relative; padding: 0.7rem 0.9rem; }
+  table.nm-stack td { padding: 0.1rem 0 !important; text-align: left !important; white-space: normal !important; overflow-wrap: anywhere; }
+  table.nm-stack td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: #94a3b8;
+    font-size: 0.75rem;
+  }
+  /* Row checkbox in the corner, actions on their own line. */
+  table.nm-stack td.nm-check { position: absolute; right: 0.9rem; top: 0.7rem; width: auto; }
+  table.nm-stack td.nm-actions { padding-top: 0.45rem !important; }
+  table.nm-stack td.nm-actions > * { justify-content: flex-start; }
+  table.nm-stack td[colspan] { text-align: center !important; }
 }

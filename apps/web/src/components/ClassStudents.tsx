@@ -22,7 +22,7 @@ export function ClassStudents({ people }: { people: PersonRef[] }) {
         <input type="search" placeholder="Search students" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} />
       </div>
       <div className="max-h-96 overflow-auto">
-        <table className="w-full text-left text-sm">
+        <table className="nm-stack w-full text-left text-sm">
           <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-3 py-2 font-medium">Name</th>
@@ -38,7 +38,7 @@ export function ClassStudents({ people }: { people: PersonRef[] }) {
                   {p.isActive === false && <span className="ml-2 text-xs font-normal text-slate-400">(inactive)</span>}
                 </td>
                 <td className="px-3 py-2 text-slate-600">{p.email}</td>
-                <td className="px-3 py-2 text-slate-600">{p.mobile ?? '—'}</td>
+                <td className="px-3 py-2 text-slate-600" data-label="Mobile">{p.mobile ?? '—'}</td>
               </tr>
             ))}
             {shown.length === 0 && (

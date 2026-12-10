@@ -268,7 +268,8 @@ export class ClassroomService {
     const count = await this.prisma.question.count({ where: { meetingId: m.id } });
     if (count >= MAX_QUESTIONS) throw new BadRequestException('This meeting has too many questions already.');
     const q = await this.prisma.question.create({ data: { meetingId: m.id, attendeeId: member.attendeeId, body } });
-    await this.ping(m, 'qa', { asked: q.id });
+    // Sent to everyone in the room; the host's and co-hosts' screens pop it up.
+    await this.ping(m, 'qa', { asked: q.id, name: member.name, body: q.body.slice(0, 300) });
     return { id: q.id };
   }
 
@@ -299,7 +300,9 @@ export class ClassroomService {
         ? { answered: true, answer: text || q.answer, answeredByName: member.name, answeredAt: new Date() }
         : { answered: false, answeredAt: null },
     });
-    await this.ping(await this.meeting(member.meetingId), 'qa');
+    // Participants see the reply pop up (the question with its answer).
+    const reply = dto.answered && !q.answered ? { answered: q.id, question: q.body.slice(0, 300), answer: (text || q.answer || '').slice(0, 500), by: member.name, askerId: q.attendeeId } : {};
+    await this.ping(await this.meeting(member.meetingId), 'qa', reply);
     return { ok: true };
   }
 

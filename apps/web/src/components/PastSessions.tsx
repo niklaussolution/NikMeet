@@ -142,7 +142,7 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
                     <p className="py-3 text-sm text-slate-500">No students were on this session&apos;s list.</p>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
+                      <table className="nm-stack w-full text-left text-sm">
                         <thead className="text-xs uppercase tracking-wide text-slate-500">
                           <tr>
                             <th className="py-2 pr-3 font-medium">Student</th>
@@ -167,9 +167,9 @@ export function PastSessions({ seriesId }: { seriesId: string }) {
                                   {r.status === 'CUSTOM' && r.remarks ? r.remarks : BADGE[r.status].label}
                                 </span>
                               </td>
-                              <td className="py-2 pr-3 text-slate-600">{r.firstJoinedAt ? formatTime(r.firstJoinedAt) : '—'}</td>
-                              <td className="py-2 pr-3 text-slate-600">{r.lastLeftAt ? formatTime(r.lastLeftAt) : r.firstJoinedAt ? formatTime(to) : '—'}</td>
-                              <td className="py-2 text-slate-600">{r.firstJoinedAt ? `${r.minutes} min` : 'Did not join'}</td>
+                              <td className="py-2 pr-3 text-slate-600" data-label="Joined">{r.firstJoinedAt ? formatTime(r.firstJoinedAt) : '—'}</td>
+                              <td className="py-2 pr-3 text-slate-600" data-label="Left">{r.lastLeftAt ? formatTime(r.lastLeftAt) : r.firstJoinedAt ? formatTime(to) : '—'}</td>
+                              <td className="py-2 text-slate-600" data-label="In class">{r.firstJoinedAt ? `${r.minutes} min` : 'Did not join'}</td>
                             </tr>
                           ))}
                         </tbody>

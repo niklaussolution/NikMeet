@@ -390,6 +390,14 @@ interface ChatPopup {
   name: string;
   role: string;
   body: string;
+  /** chat: a message. ask: a new Q&A question (host/co-hosts). answer: a reply to a question (everyone). */
+  kind?: 'chat' | 'ask' | 'answer';
+  /** ask/answer: the question's id. */
+  qid?: string;
+  /** answer: the question being answered. */
+  question?: string;
+  /** answer: it was my question. */
+  mine?: boolean;
 }
 
 function RoomLayout({
@@ -428,8 +436,9 @@ function RoomLayout({
     if (!staffRef.current && m.from.role !== 'HOST' && m.from.role !== 'COHOST') return;
     // Only the newest message is shown; an older one stays only while someone is replying to it.
     setPopups((list) => [
-      ...list.filter((p) => p.id !== m.id && p.id === replyingRef.current),
-      { id: m.id, name: m.from.name, role: m.from.role, body: m.body },
+      // Q&A pop-ups stay; of the chat ones only the one being replied to.
+      ...list.filter((p) => p.id !== m.id && (p.id === replyingRef.current || p.kind === 'ask' || p.kind === 'answer')),
+      { id: m.id, kind: 'chat' as const, name: m.from.name, role: m.from.role, body: m.body },
     ]);
     const hide = () => {
       if (replyingRef.current === m.id) return void setTimeout(hide, 2000);
@@ -471,7 +480,8 @@ function RoomLayout({
   }, [waiting, staff, panel, notify]);
 
   useEffect(() => {
-    if (panel === 'chat') setPopups([]);
+    if (panel === 'chat') setPopups((l) => l.filter((p) => p.kind === 'ask' || p.kind === 'answer'));
+    if (panel === 'qa') setPopups((l) => l.filter((p) => p.kind !== 'ask' && p.kind !== 'answer'));
   }, [panel]);
 
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
@@ -484,8 +494,33 @@ function RoomLayout({
     setPanel((p) => p ?? 'polls');
   });
   // Q&A: the host and co-hosts hear about new questions while the panel is closed.
-  const qa = useQuestions(() => {
-    if (staffRef.current && panelRef.current !== 'qa') notify('New question in Q&A.');
+  // Q&A pop-ups: new questions for the host and co-hosts, replies for everyone else.
+  const { localParticipant } = useLocalParticipant();
+  const myAttendeeId = localParticipant.attributes?.attendeeId;
+  const qa = useQuestions((e) => {
+    if (panelRef.current === 'qa') return;
+    const show = (p: ChatPopup, ms: number) => {
+      // At most three on screen; the one being replied to always stays.
+      setPopups((list) => {
+        const next = [...list.filter((x) => x.id !== p.id), p];
+        while (next.length > 3) {
+          const i = next.findIndex((x) => x.id !== replyingRef.current);
+          if (i < 0) break;
+          next.splice(i, 1);
+        }
+        return next;
+      });
+      const hide = () => {
+        if (replyingRef.current === p.id) return void setTimeout(hide, 2000);
+        setPopups((list) => list.filter((x) => x.id !== p.id));
+      };
+      setTimeout(hide, ms);
+    };
+    if (e.kind === 'asked' && staffRef.current) show({ id: `ask:${e.id}`, kind: 'ask', qid: e.id, name: e.name, role: 'PARTICIPANT', body: e.body }, 12000);
+    if (e.kind === 'answered' && !staffRef.current) {
+      const mine = !!myAttendeeId && e.askerId === myAttendeeId;
+      show({ id: `ans:${e.id}`, kind: 'answer', qid: e.id, name: e.by, role: 'HOST', body: e.answer, question: e.question, mine }, mine ? 15000 : 10000);
+    }
   });
   const { board } = useRoomState();
   async function toggleBoard() {
@@ -559,7 +594,11 @@ function RoomLayout({
                 lifted={immersive && shown}
                 popups={popups}
                 send={chat.send}
-                onOpen={() => setPanel('chat')}
+                answer={async (qid, text) => {
+                  await api.call(`/qa/${qid}/answer`, { method: 'POST', body: JSON.stringify({ answered: true, ...(text ? { answer: text } : {}) }) });
+                  qa.reload();
+                }}
+                onOpen={(p) => setPanel(p.kind === 'ask' || p.kind === 'answer' ? 'qa' : 'chat')}
                 onDismiss={dismissPopup}
                 onReplying={(id) => (replyingRef.current = id)}
               />
@@ -604,25 +643,26 @@ function RoomLayout({
                 <BarButton label="People" active={panel === 'people'} onClick={() => toggle('people')} badge={peopleBadge}>
                   <FiUsers className="text-lg" aria-hidden />
                 </BarButton>
-                <div className="hidden sm:block">
+                {/* Classroom tools get their own buttons on wide screens; otherwise they live in More. */}
+                <div className="hidden xl:block">
                   <BarButton label="Polls" active={panel === 'polls'} onClick={() => toggle('polls')} badge={staff ? 0 : polls.waiting}>
                     <FiBarChart2 className="text-lg" aria-hidden />
                   </BarButton>
                 </div>
-                <div className="hidden sm:block">
+                <div className="hidden xl:block">
                   <BarButton label="Q&A" active={panel === 'qa'} onClick={() => toggle('qa')} badge={staff ? qa.open : 0}>
                     <FiHelpCircle className="text-lg" aria-hidden />
                   </BarButton>
                 </div>
                 {staff && (
-                  <div className="hidden sm:block">
+                  <div className="hidden xl:block">
                     <BarButton label="Board" active={board} onClick={() => void toggleBoard()}>
                       <BsEasel className="text-lg" aria-hidden />
                     </BarButton>
                   </div>
                 )}
                 {marksAttendance && (
-                  <div className="hidden sm:block">
+                  <div className="hidden xl:block">
                     <BarButton label="Attendance" active={panel === 'attendance'} onClick={() => toggle('attendance')}>
                       <FiClipboard className="text-lg" aria-hidden />
                     </BarButton>
@@ -691,6 +731,7 @@ function RoomLayout({
 function ChatPopups({
   popups,
   send,
+  answer,
   onOpen,
   onDismiss,
   onReplying,
@@ -700,7 +741,9 @@ function ChatPopups({
   /** Sit above the floating controls (phone full screen). */
   lifted?: boolean;
   send: (body: string) => Promise<void>;
-  onOpen: () => void;
+  /** Answer a Q&A question (empty text: just mark it answered). */
+  answer: (qid: string, text: string) => Promise<void>;
+  onOpen: (p: ChatPopup) => void;
   onDismiss: (id: string) => void;
   onReplying: (id: string | null) => void;
 }) {
@@ -738,7 +781,8 @@ function ChatPopups({
     setSending(true);
     setError(null);
     try {
-      await send(`@${p.name} ${body}`);
+      if (p.kind === 'ask') await answer(p.qid!, body);
+      else await send(`@${p.name} ${body}`);
       stopReply();
       onDismiss(p.id);
     } catch (err) {
@@ -758,19 +802,35 @@ function ChatPopups({
       {popups.map((p) => (
         <div key={p.id} className="nm-pop rounded-xl bg-black/45 p-3 text-sm text-white shadow-lg ring-1 ring-white/10 backdrop-blur-md">
           <div className="flex items-start gap-2">
-            <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-label={`Message from ${p.name}. Open chat`}>
+            <button
+              className="min-w-0 flex-1 text-left"
+              onClick={() => onOpen(p)}
+              aria-label={p.kind === 'ask' ? `Question from ${p.name}. Open Q&A` : p.kind === 'answer' ? 'Answer to a question. Open Q&A' : `Message from ${p.name}. Open chat`}
+            >
+              {p.kind === 'ask' || p.kind === 'answer' ? (
+                <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-brand-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-night">
+                  <FiHelpCircle aria-hidden /> {p.kind === 'ask' ? 'New question' : p.mine ? 'Your question was answered' : 'Q&A answered'}
+                </span>
+              ) : null}
+              {p.kind === 'answer' && p.question && (
+                <span className="mb-1 line-clamp-2 block break-words text-xs italic text-white/70">“{p.question}”</span>
+              )}
               <span className="flex items-baseline gap-1.5">
                 <span className="truncate font-semibold">{p.name}</span>
-                <span className="shrink-0 text-[11px] font-medium text-white/70">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? ''}</span>
+                <span className="shrink-0 text-[11px] font-medium text-white/70">
+                  {p.kind === 'answer' ? 'answered' : (ROLE_LABEL[p.role as keyof typeof ROLE_LABEL] ?? '')}
+                </span>
               </span>
-              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">{p.body}</span>
+              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">
+                {p.body || (p.kind === 'answer' ? 'Answered in class.' : '')}
+              </span>
             </button>
             <button onClick={() => onDismiss(p.id)} aria-label="Dismiss" className="-m-1 rounded p-1 text-white/60 hover:bg-white/10 hover:text-white">
               <FiX aria-hidden />
             </button>
           </div>
-          {canSend &&
-            (replyTo === p.id ? (
+          {p.kind === 'answer' ? null : p.kind === 'ask' || canSend ? (
+            replyTo === p.id ? (
               <form onSubmit={(e) => submit(e, p)} className="mt-2 flex gap-2">
                 <input
                   autoFocus
@@ -778,8 +838,8 @@ function ChatPopups({
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Escape' && stopReply()}
                   maxLength={1000}
-                  placeholder={`Reply to ${p.name}`}
-                  aria-label={`Reply to ${p.name}`}
+                  placeholder={p.kind === 'ask' ? 'Type the answer' : `Reply to ${p.name}`}
+                  aria-label={p.kind === 'ask' ? `Answer ${p.name}'s question` : `Reply to ${p.name}`}
                   className="min-w-0 flex-1 rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-base text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none sm:text-sm"
                 />
                 <button
@@ -791,13 +851,32 @@ function ChatPopups({
                 </button>
               </form>
             ) : (
-              <button
-                onClick={() => startReply(p.id)}
-                className="mt-2 rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
-              >
-                <FiCornerUpLeft className="inline" aria-hidden /> Reply
-              </button>
-            ))}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  onClick={() => startReply(p.id)}
+                  className="rounded-lg border border-white/30 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
+                >
+                  <FiCornerUpLeft className="inline" aria-hidden /> {p.kind === 'ask' ? 'Answer' : 'Reply'}
+                </button>
+                {p.kind === 'ask' && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await answer(p.qid!, '');
+                        onDismiss(p.id);
+                      } catch (err) {
+                        setReplyTo(p.id);
+                        setError(err instanceof Error ? err.message : 'Could not mark it answered.');
+                      }
+                    }}
+                    className="rounded-lg bg-emerald-600/90 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-600"
+                  >
+                    <FiCheck className="inline" aria-hidden /> Answered in class
+                  </button>
+                )}
+              </div>
+            )
+          ) : null}
           {error && replyTo === p.id && <p className="mt-1 text-xs text-red-300">{error}</p>}
         </div>
       ))}
@@ -1171,7 +1250,11 @@ interface MoreItem {
   onClick: () => void;
 }
 
-/** Phones: reactions, polls, Q&A, whiteboard, attendance and switching camera live here. */
+/**
+ * Everything that does not fit on the bar: on phones reactions, polls, Q&A,
+ * whiteboard, attendance and switching camera; on laptops the classroom tools.
+ * Wide screens (xl) show all of them on the bar, so there is no More.
+ */
 function MoreMenu({ staff, onAttendance, extra, badge }: { staff: boolean; onAttendance: () => void; extra: MoreItem[]; badge: number }) {
   const [open, setOpen] = useState(false);
   const react = useReact();
@@ -1200,7 +1283,7 @@ function MoreMenu({ staff, onAttendance, extra, badge }: { staff: boolean; onAtt
   }
 
   return (
-    <div className="relative sm:hidden">
+    <div className="relative xl:hidden">
       <BarButton label="More" active={open} onClick={() => setOpen((o) => !o)} aria-expanded={open} badge={badge}>
         <FiMoreHorizontal className="text-xl" aria-hidden />
       </BarButton>
@@ -1208,7 +1291,8 @@ function MoreMenu({ staff, onAttendance, extra, badge }: { staff: boolean; onAtt
         <>
           <button className="fixed inset-0 z-40 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
           <div className="nm-menu-up absolute bottom-full right-0 z-50 mb-3 w-64 overflow-hidden rounded-3xl bg-white text-sm text-ink shadow-2xl" role="menu">
-            <div className="flex justify-between border-b border-slate-100 px-3 py-2">
+            {/* Phones only: wider screens have the reactions button on the bar. */}
+            <div className="flex justify-between border-b border-slate-100 px-3 py-2 sm:hidden">
               {REACTIONS.map((e) => (
                 <button
                   key={e}

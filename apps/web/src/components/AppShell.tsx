@@ -58,41 +58,50 @@ export function AppShell({ children, allow = ['ADMIN'] }: { children: React.Reac
     <UserContext.Provider value={user}>
       <div className="min-h-screen">
         <header className="sticky top-0 z-20 border-b border-white/10 bg-night/95 text-white backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-            <div className="flex items-center gap-8">
-              <Link href={homeFor(user.role)} className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-night shadow-[0_0_18px_rgba(255,122,26,0.35)]">NM</div>
-                <span className="font-semibold">
-                  Niklaus <span className="text-brand-500">Meet</span>
-                </span>
-              </Link>
-              <nav className="flex gap-1 text-sm">
-                {NAV[user.role].map((n) => {
-                  const active = [n.href, ...(n.also ?? [])].some((h) => pathname === h || pathname.startsWith(h + '/'));
-                  return (
-                    <Link
-                      key={n.href}
-                      href={n.href}
-                      className={`rounded-lg px-3 py-1.5 font-medium ${active ? 'bg-brand-500/15 text-brand-400' : 'text-neutral-300 hover:bg-white/10 hover:text-white'}`}
-                    >
-                      {n.label}
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
-            <div className="flex items-center gap-4 text-sm">
-              <span className="text-neutral-300">
-                {user.name}
-                {user.role === 'TRAINER' && <span className="ml-1.5 rounded bg-brand-500/15 px-1.5 py-0.5 text-xs font-medium text-brand-400">Trainer</span>}
+          {/* Wide screens: one row. Phones: logo + account on top, the menu as full-width tabs below. */}
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 pt-3 sm:px-6 md:flex-nowrap md:py-3">
+            <Link href={homeFor(user.role)} className="flex shrink-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-night shadow-[0_0_18px_rgba(255,122,26,0.35)]">NM</div>
+              <span className="font-semibold">
+                Niklaus <span className="text-brand-500">Meet</span>
               </span>
-              <button onClick={logout} className="rounded-lg border border-white/20 px-3 py-1.5 text-white hover:border-brand-500 hover:bg-brand-500 hover:text-night">
+            </Link>
+            <nav className="-mx-4 order-last flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 pb-2 text-sm [scrollbar-width:none] sm:-mx-6 sm:w-[calc(100%+3rem)] sm:px-6 md:order-none md:mx-0 md:w-auto md:p-0">
+              {NAV[user.role].map((n) => {
+                const active = [n.href, ...(n.also ?? [])].some((h) => pathname === h || pathname.startsWith(h + '/'));
+                return (
+                  <Link
+                    key={n.href}
+                    href={n.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-center font-medium md:flex-none md:py-1.5 ${active ? 'bg-brand-500/15 text-brand-400' : 'text-neutral-300 hover:bg-white/10 hover:text-white'}`}
+                  >
+                    {n.label}
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="ml-auto flex min-w-0 items-center gap-3 text-sm">
+              <span className="hidden min-w-0 items-center gap-1.5 text-neutral-300 sm:flex">
+                <span className="truncate">{user.name}</span>
+                {user.role === 'TRAINER' && <span className="shrink-0 rounded bg-brand-500/15 px-1.5 py-0.5 text-xs font-medium text-brand-400">Trainer</span>}
+              </span>
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white sm:hidden"
+                title={`${user.name}${user.role === 'TRAINER' ? ' (Trainer)' : ''}`}
+              >
+                {(user.name.trim()[0] ?? '?').toUpperCase()}
+              </span>
+              <button
+                onClick={logout}
+                className="shrink-0 whitespace-nowrap rounded-lg border border-white/20 px-3 py-1.5 text-white hover:border-brand-500 hover:bg-brand-500 hover:text-night"
+              >
                 Sign out
               </button>
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
       </div>
     </UserContext.Provider>
   );

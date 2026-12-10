@@ -301,7 +301,7 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
         </p>
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200">
-          <table className="w-full text-left text-sm">
+          <table className="nm-stack w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Class (batch)</th>
@@ -313,7 +313,7 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
               {list.map((c) => (
                 <tr key={c.id} className="border-t border-slate-100">
                   <td className="px-4 py-2 font-medium">{c.title}</td>
-                  <td className="px-4 py-2 text-slate-600">{c.students}</td>
+                  <td className="px-4 py-2 text-slate-600" data-label="Students">{c.students}</td>
                   <td className="px-4 py-2">
                     {!c.isActive ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Stopped</span>

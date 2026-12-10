@@ -196,7 +196,7 @@ function ParticipantsDirectory() {
       )}
 
       <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-sm">
+        <table className="nm-stack w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="w-10 px-4 py-3">
@@ -240,7 +240,7 @@ function ParticipantsDirectory() {
             )}
             {data?.items.map((p) => (
               <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
-                <td className="px-4 py-3">
+                <td className="nm-check px-4 py-3">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-brand-600"
@@ -249,9 +249,9 @@ function ParticipantsDirectory() {
                     aria-label={`Select ${p.name}`}
                   />
                 </td>
-                <td className="px-4 py-3 font-medium">{p.name}</td>
+                <td className="px-4 py-3 pr-10 font-medium sm:pr-4">{p.name}</td>
                 <td className="px-4 py-3 text-slate-600">{p.email}</td>
-                <td className="px-4 py-3 text-slate-600">{p.mobile ?? '—'}</td>
+                <td className="px-4 py-3 text-slate-600" data-label="Mobile">{p.mobile ?? '—'}</td>
                 <td className="px-4 py-3">
                   {p.batches?.length ? (
                     <div className="flex flex-wrap gap-1">
@@ -272,7 +272,7 @@ function ParticipantsDirectory() {
                     {p.isActive ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-right whitespace-nowrap">
+                <td className="nm-actions px-4 py-3 text-right whitespace-nowrap">
                   <Button variant="ghost" onClick={() => setEditing(p)}>
                     Edit
                   </Button>

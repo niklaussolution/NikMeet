@@ -162,7 +162,7 @@ export function ImportWizard({ classes, onClose, onImported }: { classes?: Class
           </div>
 
           <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
-            <table className="w-full text-left text-sm">
+            <table className="nm-stack w-full text-left text-sm">
               <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-3 py-2 font-medium">Row</th>
@@ -182,7 +182,7 @@ export function ImportWizard({ classes, onClose, onImported }: { classes?: Class
                 )}
                 {shown.map((r) => (
                   <tr key={r.rowNumber} className="border-t border-slate-100 align-top">
-                    <td className="px-3 py-2 text-slate-500">{r.rowNumber}</td>
+                    <td className="px-3 py-2 text-slate-500" data-label="Row">{r.rowNumber}</td>
                     <td className="px-3 py-2">
                       {r.name || <span className="text-slate-400">—</span>}
                       {r.errors.name && <div className="text-xs text-red-600">{r.errors.name}</div>}

@@ -38,7 +38,7 @@ function Meetings() {
           <h1 className="text-2xl font-semibold">{isTrainer ? 'General meetings' : 'Meetings'}</h1>
           <p className="mt-1 text-sm text-slate-500">
             {isTrainer
-              ? 'Meetings outside your classes. Create one, then send its link to the people you want. No attendance is kept.'
+              ? 'Meetings outside your classes. Create one, then send its link to the people you want. Attendance covers everyone who joins.'
               : 'Create meetings and share their links. Recurring classes are run by trainers.'}
           </p>
         </div>
@@ -47,7 +47,7 @@ function Meetings() {
         </Link>
       </div>
 
-      <div className="mt-6 flex gap-1 overflow-x-auto border-b border-slate-200 text-sm">
+      <div className="mt-6 flex gap-1 border-b border-slate-200 text-sm">
         {(
           [
             ['upcoming', 'Upcoming'],
@@ -149,15 +149,17 @@ function MeetingList({ view }: { view: 'upcoming' | 'past' }) {
                     <div className="text-xs font-normal text-slate-500">to {formatTime(m.scheduledEnd)}</div>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{m.title}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <div className="line-clamp-2 font-medium sm:truncate">{m.title}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                      {/* Phones: the status sits here, under the title. */}
+                      <span className={`rounded-full px-2 py-0.5 font-medium sm:hidden ${st.cls}`}>{st.label}</span>
                       <span>{m.kind === 'CLASS' ? 'Class' : 'Meeting'}</span>
                       {m.series && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700">Recurring</span>}
                       <span>· {m._count.invitees} expected</span>
-                      <span>· Host {m.host.name}</span>
+                      <span className="hidden sm:inline">· Host {m.host.name}</span>
                     </div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>
+                  <span className={`hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium sm:inline ${st.cls}`}>{st.label}</span>
                   {view === 'upcoming' && m.status !== 'CANCELLED' && (
                     <span className="hidden sm:inline">
                       <CopyLink code={m.series?.joinCode ?? m.joinCode} compact />

@@ -82,18 +82,18 @@ function RegisterView() {
             P = present, A = absent, – = not marked, blank = not on the list that day. Below {LOW_PERCENT}% is highlighted.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm">
+        <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <label className="min-w-0 text-sm">
             <span className="mb-1 block font-medium">From</span>
             <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
           </label>
-          <label className="text-sm">
+          <label className="min-w-0 text-sm">
             <span className="mb-1 block font-medium">To</span>
             <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={inputClass} />
           </label>
           <a
             href={`/api/series/${id}/attendance/export.csv${qs ? `?${qs}` : ''}`}
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium hover:bg-slate-50"
+            className="col-span-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-center text-sm font-medium hover:bg-slate-50"
           >
             Download CSV
           </a>
@@ -140,12 +140,12 @@ function RegisterView() {
                 const low = st.totals.percent !== null && st.totals.percent < LOW_PERCENT;
                 return (
                   <tr key={st.participant.id} className="hover:bg-slate-50">
-                    <th scope="row" className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-2 text-left font-normal">
-                      <div className="font-medium">
+                    <th scope="row" className="sticky left-0 z-10 max-w-[9.5rem] border-b border-slate-100 bg-white px-3 py-2 text-left font-normal shadow-[1px_0_0_#e2e8f0] sm:max-w-xs sm:px-4">
+                      <div className="truncate font-medium">
                         {st.participant.name}
                         {st.guest && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title="Joined without being on the list">Guest</span>}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="truncate text-xs text-slate-500" title={st.participant.email}>
                         {st.participant.email}
                         {!st.participant.isActive && ' · inactive'}
                       </div>

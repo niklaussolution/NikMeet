@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { FiArrowRight, FiUsers, FiVideo } from 'react-icons/fi';
 import { AppShell, useSessionUser } from '@/components/AppShell';
 
 const sections = [
@@ -8,13 +9,13 @@ const sections = [
     title: 'Meetings',
     text: 'Start a meeting now or schedule one, and share the link.',
     href: '/meetings',
-    phase: 'Ready',
+    icon: FiVideo,
   },
   {
     title: 'Trainers',
     text: 'Add trainers. Each one runs their own recurring classes with their own participant list.',
     href: '/trainers',
-    phase: 'Ready',
+    icon: FiUsers,
   },
 ];
 
@@ -33,27 +34,25 @@ function Dashboard() {
       <h1 className="text-2xl font-semibold">Welcome, {user?.name}</h1>
       <p className="mt-1 text-slate-500">Manage meetings and trainers.</p>
 
-      <div className="mt-8 grid gap-4 md:grid-cols-2">
-        {sections.map((c) => {
-          const card = (
-            <div
-              className={`h-full rounded-2xl border border-slate-200 bg-white p-5 ${c.href ? 'transition hover:border-brand-500 hover:shadow-sm' : 'opacity-80'}`}
-            >
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${c.href ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-50 text-brand-600'}`}>
-                {c.phase}
+      <div className="mt-6 grid gap-4 sm:mt-8 md:grid-cols-2">
+        {sections.map((c) => (
+          <Link
+            key={c.title}
+            href={c.href}
+            className="group flex h-full items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand-500 hover:shadow-[0_8px_24px_rgba(255,122,26,0.12)]"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-night text-xl text-brand-500" aria-hidden>
+              <c.icon />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 font-semibold">
+                {c.title}
+                <FiArrowRight className="text-brand-500 transition group-hover:translate-x-1" aria-hidden />
               </span>
-              <h2 className="mt-3 font-semibold">{c.title}</h2>
-              <p className="mt-1 text-sm text-slate-500">{c.text}</p>
-            </div>
-          );
-          return c.href ? (
-            <Link key={c.title} href={c.href}>
-              {card}
-            </Link>
-          ) : (
-            <div key={c.title}>{card}</div>
-          );
-        })}
+              <span className="mt-1 block text-sm text-slate-500">{c.text}</span>
+            </span>
+          </Link>
+        ))}
       </div>
     </>
   );
