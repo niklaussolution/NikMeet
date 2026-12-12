@@ -97,9 +97,16 @@ export class MeetingControlController {
 
   @Post('live/mute-all')
   @HttpCode(200)
-  @MeetingRoles('HOST')
+  @MeetingRoles('HOST', 'COHOST')
   muteAll(@CurrentMember() m: Member) {
     return this.live.muteAll(m);
+  }
+
+  @Post('live/unmute-all')
+  @HttpCode(200)
+  @MeetingRoles('HOST', 'COHOST')
+  unmuteAll(@CurrentMember() m: Member) {
+    return this.live.unmuteAll(m);
   }
 
   @Post('live/attendees/:attendeeId/mute')

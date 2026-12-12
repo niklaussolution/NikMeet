@@ -30,6 +30,8 @@ export interface RoomState {
   boardDraw: boolean;
   /** Participants may draw on a shared screen. */
   annotateAll: boolean;
+  /** "Mute all" is on: participants cannot turn their microphone on. */
+  micsOff: boolean;
 }
 
 /** Room-wide settings the server keeps in the LiveKit room metadata. */
@@ -44,9 +46,10 @@ export function useRoomState(): RoomState {
       board: s.board === true,
       boardDraw: s.boardDraw === true,
       annotateAll: s.annotateAll === true,
+      micsOff: s.micsOff === true,
     };
   } catch {
-    return { chatEnabled: true, locked: false, spotlight: null, board: false, boardDraw: false, annotateAll: false };
+    return { chatEnabled: true, locked: false, spotlight: null, board: false, boardDraw: false, annotateAll: false, micsOff: false };
   }
 }
 

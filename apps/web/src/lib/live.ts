@@ -11,7 +11,7 @@ export interface MediaGrant {
   token: string;
   identity: string;
   role: AttendeeRole;
-  meeting: { id: string; title: string; chatEnabled: boolean; screenShareEnabled: boolean; hasAttendance?: boolean };
+  meeting: { id: string; title: string; chatEnabled: boolean; screenShareEnabled: boolean; hasAttendance?: boolean; scheduledEnd?: string | null };
 }
 
 export interface AttendeeStatus {

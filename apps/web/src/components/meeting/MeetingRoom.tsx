@@ -28,6 +28,7 @@ import {
   FiCheck,
   FiChevronUp,
   FiClipboard,
+  FiClock,
   FiCornerUpLeft,
   FiLock,
   FiMessageSquare,
@@ -161,6 +162,8 @@ export function MeetingRoom({
               shareCode={shareCode}
               canScreenShare={canScreenShare && screenShareSupported()}
               hasAttendance={grant.meeting.hasAttendance !== false}
+              scheduledEnd={grant.meeting.scheduledEnd ?? null}
+              meetingId={grant.meeting.id}
             />
           </FullscreenProvider>
         </LayoutContextProvider>
@@ -405,11 +408,15 @@ function RoomLayout({
   shareCode,
   canScreenShare,
   hasAttendance,
+  scheduledEnd,
+  meetingId,
 }: {
   title: string;
   shareCode?: string;
   canScreenShare: boolean;
   hasAttendance: boolean;
+  scheduledEnd: string | null;
+  meetingId: string;
 }) {
   const role = useMyRole();
   const staff = role === 'HOST' || role === 'COHOST';
@@ -429,6 +436,17 @@ function RoomLayout({
 
   const staffRef = useRef(staff);
   staffRef.current = staff;
+
+  // "Mute all": participants are told when their microphone is locked and when it is free again.
+  const { micsOff } = useRoomState();
+  const micsOffSeen = useRef<boolean | null>(null);
+  useEffect(() => {
+    const before = micsOffSeen.current;
+    micsOffSeen.current = micsOff;
+    if (staff || before === micsOff || (before === null && !micsOff)) return;
+    notify(micsOff ? 'The host muted everyone. You can’t turn your microphone on until they unmute everyone.' : 'The host unmuted everyone. You can turn your microphone on now.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [micsOff, staff]);
   // While chat is closed, messages pop up: the host and co-hosts see everyone's,
   // participants see the ones from the host or a co-host.
   const onIncoming = useCallback((m: ChatMessage) => {
@@ -563,6 +581,7 @@ function RoomLayout({
         <LeaveWarning />
         <StayConnected />
         <BackGuard />
+        {staff && scheduledEnd && <OvertimeNotice meetingId={meetingId} scheduledEnd={scheduledEnd} host={role === 'HOST'} notify={notify} />}
         <div
           className={immersive ? floating('top') : undefined}
           style={immersive ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}
@@ -611,14 +630,18 @@ function RoomLayout({
               onPointerDown={immersive ? showControls : undefined}
             >
               <div className="nm-dock nm-dock-inner flex items-center gap-1 rounded-[1.4rem] p-1.5 sm:gap-1.5 sm:p-2">
-                <MediaToggle
-                  source={Track.Source.Microphone}
-                  label="Mic"
-                  spoken="Microphone"
-                  on={<FiMic aria-hidden />}
-                  off={<FiMicOff aria-hidden />}
-                  onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
-                />
+                {micsOff && !staff ? (
+                  <MicLockedButton notify={notify} />
+                ) : (
+                  <MediaToggle
+                    source={Track.Source.Microphone}
+                    label="Mic"
+                    spoken="Microphone"
+                    on={<FiMic aria-hidden />}
+                    off={<FiMicOff aria-hidden />}
+                    onDeviceError={(e) => notify(deviceErrorText(e, 'audio'))}
+                  />
+                )}
                 <CameraButton notify={notify} onDeviceError={(e) => notify(deviceErrorText(e, 'video'))} />
                 {canScreenShare && (
                   <MediaToggle
@@ -731,6 +754,81 @@ function RoomLayout({
  * Host/co-host messages shown over the video, bottom left, see-through with
  * white text (like captions). Reply answers right there without opening chat.
  */
+/**
+ * Once the scheduled end time passes, the host and co-hosts get one notice.
+ * Nothing ends by itself: the meeting carries on until the host ends it.
+ * Shown once per meeting in this browser (a rejoin does not repeat it).
+ */
+function OvertimeNotice({ meetingId, scheduledEnd, host, notify }: { meetingId: string; scheduledEnd: string; host: boolean; notify: (t: string) => void }) {
+  const api = useRoomApi();
+  const key = `nm-overtime-${meetingId}`;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(key) === '1';
+    } catch {
+      /* storage blocked: show it once for this page */
+    }
+    if (seen) return;
+    const show = () => {
+      setOpen(true);
+      try {
+        sessionStorage.setItem(key, '1');
+      } catch {
+        /* ignore */
+      }
+    };
+    const left = new Date(scheduledEnd).getTime() - Date.now();
+    if (left <= 0) {
+      show();
+      return;
+    }
+    // Timers longer than ~24 days overflow; a meeting is never that long.
+    const t = setTimeout(show, Math.min(left, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [key, scheduledEnd]);
+
+  if (!open) return null;
+  async function end() {
+    if (!confirm('End the meeting for everyone?')) return;
+    setBusy(true);
+    try {
+      await api.call('/end', { method: 'POST' });
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not end the meeting.');
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="nm-overtime-title">
+      <div className="nm-pop w-full max-w-sm rounded-2xl bg-white p-5 text-ink shadow-2xl">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-brand-50 text-xl text-brand-600" aria-hidden>
+          <FiClock />
+        </div>
+        <h2 id="nm-overtime-title" className="text-lg font-semibold">
+          Scheduled time is over
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          This meeting was planned to end at {new Date(scheduledEnd).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. It keeps running until{' '}
+          {host ? 'you end it' : 'the host ends it'}.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          {host && (
+            <button type="button" disabled={busy} onClick={end} className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+              End meeting
+            </button>
+          )}
+          <button type="button" autoFocus onClick={() => setOpen(false)} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+            Continue meeting
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ChatPopups({
   popups,
   send,
@@ -1044,6 +1142,30 @@ function Header({ title, shareCode, notify, overlay }: { title: string; shareCod
 // ---------------------------------------------------------- bar controls
 
 /** Mic / camera / screen share button with our own icons for on and off. */
+/** The microphone while "Mute all" is on: stays off; a tap explains why. */
+function MicLockedButton({ notify }: { notify: (t: string) => void }) {
+  return (
+    <button
+      type="button"
+      className="lk-button nm-ctl relative"
+      data-lk-source="microphone"
+      data-lk-enabled="false"
+      aria-disabled="true"
+      aria-label="Microphone off: the host muted everyone"
+      title="The host muted everyone"
+      onClick={() => notify('The host muted everyone. You can’t turn your microphone on until they unmute everyone.')}
+    >
+      <span className="text-lg leading-none">
+        <FiMicOff aria-hidden />
+      </span>
+      <span className="nm-ctl-label">Mic</span>
+      <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-night text-[11px] text-white ring-2 ring-night" aria-hidden>
+        <FiLock />
+      </span>
+    </button>
+  );
+}
+
 function MediaToggle({
   source,
   label,

@@ -6,7 +6,7 @@ type Status = 'PRESENT' | 'ABSENT' | 'CUSTOM' | 'UNMARKED';
 interface AttendanceData {
   summary: { total: number; present: number; absent: number; custom?: number; unmarked: number };
   rows: {
-    participant: { id: string; name: string; email: string };
+    participant: { id: string; name: string; email: string; mobile?: string | null };
     status: Status;
     remarks: string | null;
     evidence: { joined: boolean; firstJoinedAt: string | null; lastLeftAt: string | null; minutes: number };
@@ -25,8 +25,8 @@ interface RosterData {
   }[];
 }
 
-const BRAND: [number, number, number] = [29, 79, 138];
-const INK: [number, number, number] = [22, 35, 58];
+const BRAND: [number, number, number] = [234, 95, 12];
+const INK: [number, number, number] = [20, 17, 15];
 const MUTED: [number, number, number] = [100, 116, 139];
 
 const statusText = (s: Status, remarks: string | null) =>
@@ -110,13 +110,14 @@ export async function downloadMeetingPdf(meetingId: string) {
   const marks = new Map((att?.rows ?? []).map((r) => [r.participant.id, r]));
   const joined = (roster?.attendees ?? []).filter((a) => a.firstJoinedAt);
   const joinedListed = new Set(joined.map((a) => a.participantId).filter(Boolean));
-  type Line = { name: string; email: string; role: string; joinedAt: string; leftAt: string; status: Status | null; remarks: string | null };
+  type Line = { name: string; email: string; mobile: string; role: string; joinedAt: string; leftAt: string; status: Status | null; remarks: string | null };
   const lines: Line[] = [
     ...joined.map((a) => {
       const mark = a.participantId ? marks.get(a.participantId) : undefined;
       return {
         name: a.displayName,
         email: a.email,
+        mobile: mark?.participant.mobile || '-',
         role: a.role === 'HOST' ? 'Host' : a.role === 'COHOST' ? 'Co-host' : a.type === 'LISTED' ? 'Participant' : 'Guest',
         joinedAt: formatTime(a.firstJoinedAt!),
         leftAt: a.lastLeftAt ? formatTime(a.lastLeftAt) : '-',
@@ -129,6 +130,7 @@ export async function downloadMeetingPdf(meetingId: string) {
       .map((r) => ({
         name: r.participant.name,
         email: r.participant.email,
+        mobile: r.participant.mobile || '-',
         role: 'Participant',
         joinedAt: 'Did not join',
         leftAt: '-',
@@ -155,11 +157,12 @@ export async function downloadMeetingPdf(meetingId: string) {
     autoTable(doc, {
       startY: y + 4,
       margin: { left: M, right: M },
-      head: [['#', 'Name', 'Email', 'Role', 'Joined', 'Left', 'Attendance']],
+      head: [['#', 'Name', 'Email', 'Mobile', 'Role', 'Joined', 'Left', 'Attendance']],
       body: lines.map((l, i) => [
         String(i + 1),
         plain(l.name),
         l.email,
+        l.mobile,
         l.role,
         l.joinedAt,
         l.leftAt,
@@ -167,14 +170,14 @@ export async function downloadMeetingPdf(meetingId: string) {
         l.status ? plain(statusText(l.status, l.remarks)) : '-',
       ]),
       headStyles: { fillColor: BRAND, textColor: 255, fontStyle: 'bold' },
-      styles: { fontSize: 9, cellPadding: 5, textColor: INK },
-      alternateRowStyles: { fillColor: [244, 247, 251] },
-      columnStyles: { 0: { cellWidth: 24 }, 6: { fontStyle: 'bold' } },
+      styles: { fontSize: 8.5, cellPadding: 4.5, textColor: INK, overflow: 'linebreak' },
+      alternateRowStyles: { fillColor: [255, 247, 237] },
+      columnStyles: { 0: { cellWidth: 22 }, 3: { cellWidth: 70 }, 7: { fontStyle: 'bold' } },
       didParseCell: (d) => {
         if (d.section !== 'body') return;
         const l = lines[d.row.index];
-        if (d.column.index === 4 && l?.joinedAt === 'Did not join') d.cell.styles.textColor = MUTED;
-        if (d.column.index !== 6) return;
+        if (d.column.index === 5 && l?.joinedAt === 'Did not join') d.cell.styles.textColor = MUTED;
+        if (d.column.index !== 7) return;
         const st = l?.status;
         d.cell.styles.textColor = st === 'PRESENT' ? [4, 120, 87] : st === 'ABSENT' ? [185, 28, 28] : st === 'CUSTOM' ? [109, 40, 217] : MUTED;
       },

@@ -8,6 +8,8 @@ export interface MediaTokenInput {
   isHost: boolean;
   /** Participants may share their screen only when the meeting allows it. */
   allowScreenShare: boolean;
+  /** No microphone (the host used "Mute all"). */
+  micBlocked?: boolean;
   metadata: Record<string, unknown>;
   /** Public per-participant attributes every client can read (role, type). */
   attributes: Record<string, string>;
@@ -25,6 +27,11 @@ export interface RoomState {
   boardDraw?: boolean;
   /** Participants may draw on a shared screen (host and co-hosts always can). */
   annotateAll?: boolean;
+  /**
+   * "Mute all" is on: participants (not the host or co-hosts) may not publish a
+   * microphone until the host or a co-host turns it off ("Unmute all").
+   */
+  micsOff?: boolean;
 }
 
 export type MediaKind = 'microphone' | 'camera';
@@ -50,8 +57,7 @@ export class LivekitService {
       metadata: JSON.stringify(input.metadata),
       attributes: input.attributes,
     });
-    const sources = [TrackSource.CAMERA, TrackSource.MICROPHONE];
-    if (input.isHost || input.allowScreenShare) sources.push(TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO);
+    const sources = mediaSources(input.isHost || input.allowScreenShare, !input.micBlocked);
     at.addGrant({
       roomJoin: true,
       room: input.roomName,
@@ -75,6 +81,39 @@ export class LivekitService {
     });
     // createRoom does not change an existing room, so push the current state too.
     await this.setRoomState(roomName, state);
+  }
+
+  /** The room's current state, or {} when the room does not exist. */
+  async getRoomState(roomName: string): Promise<Partial<RoomState>> {
+    try {
+      const [room] = await this.rooms.listRooms([roomName]);
+      return room?.metadata ? JSON.parse(room.metadata) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * Allows or blocks one connected person's microphone (for "Mute all").
+   * Permissions are replaced as a whole, so the rest is set as at join.
+   * Blocking also stops a microphone that is on. False if not connected.
+   */
+  async setMicAllowed(roomName: string, identity: string, allowed: boolean, screenShare: boolean): Promise<boolean> {
+    try {
+      await this.rooms.updateParticipant(roomName, identity, {
+        permission: {
+          canSubscribe: true,
+          canPublish: true,
+          canPublishData: true,
+          canPublishSources: mediaSources(screenShare, allowed),
+          canUpdateMetadata: false,
+        },
+      });
+    } catch {
+      return false;
+    }
+    if (!allowed) await this.muteTrack(roomName, identity, 'microphone');
+    return true;
   }
 
   /** Merges into the room's current state, so a partial update keeps the rest (e.g. the spotlight). */
@@ -178,4 +217,12 @@ function required(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`${name} must be set`);
   return v;
+}
+
+/** What a person may publish: camera, plus microphone and screen share when allowed. */
+function mediaSources(screenShare: boolean, microphone: boolean): TrackSource[] {
+  const sources = [TrackSource.CAMERA];
+  if (microphone) sources.push(TrackSource.MICROPHONE);
+  if (screenShare) sources.push(TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO);
+  return sources;
 }

@@ -139,6 +139,25 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
       });
       // If that email is connected right now, its badge/controls must drop too.
       await this.livekit.setAttributes(meeting.roomName, attendee.livekitIdentity, { role: AttendeeRole.PARTICIPANT });
+    } else if (attendee.admission === AdmissionStatus.DENIED) {
+      // Declined earlier (perhaps by mistake): asking again puts them back in
+      // the waiting room for the host to decide again - even when the meeting
+      // has no waiting room. Someone removed from the meeting stays out.
+      attendee = await this.prisma.meetingAttendee.update({
+        where: { id: attendee.id },
+        data: {
+          admission: AdmissionStatus.WAITING,
+          role: AttendeeRole.PARTICIPANT,
+          admittedById: null,
+          displayName: attendee.type === AttendeeType.UNLISTED ? name : attendee.displayName,
+          ...(avatarUrl ? { avatarUrl } : {}),
+        },
+      });
+      await this.audit(
+        { meetingId: meeting.id, role: 'PARTICIPANT', attendeeId: attendee.id, identity: attendee.livekitIdentity, name: attendee.displayName, user: null },
+        'attendee.ask_again',
+        meeting.id,
+      );
     }
 
     const token = await this.jwt.signAsync({ sub: attendee.id, mid: meeting.id }, { audience: ATTENDEE_AUDIENCE, expiresIn: '12h' });
@@ -167,7 +186,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
   async attendeeMediaToken(attendeeId: string) {
     const a = await this.prisma.meetingAttendee.findUnique({
       where: { id: attendeeId },
-      include: { meeting: { select: { id: true, title: true, status: true, roomName: true, screenShareEnabled: true, chatEnabled: true } } },
+      include: { meeting: { select: { id: true, title: true, status: true, roomName: true, screenShareEnabled: true, chatEnabled: true, scheduledEnd: true } } },
     });
     if (!a) throw new NotFoundException('Join request not found.');
     if (a.admission === AdmissionStatus.DENIED) throw new ForbiddenException('The host declined your request to join.');
@@ -198,17 +217,20 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
 
   private async issueMediaToken(
     a: { id: string; displayName: string; livekitIdentity: string; role: AttendeeRole; type: AttendeeType; avatarUrl?: string | null },
-    meeting: { id: string; title: string; roomName: string; screenShareEnabled: boolean; chatEnabled: boolean },
+    meeting: { id: string; title: string; roomName: string; screenShareEnabled: boolean; chatEnabled: boolean; scheduledEnd: Date | null },
   ) {
     const seat = await this.capacity.reserve(meeting.id, a.livekitIdentity);
     if (seat !== 'ok') throw new ConflictException(CAPACITY_MESSAGES[seat]);
     const isHost = a.role === AttendeeRole.HOST;
+    // "Mute all" is on: a participant joining (or rejoining) comes in without a microphone.
+    const micBlocked = a.role === AttendeeRole.PARTICIPANT && (await this.livekit.getRoomState(meeting.roomName)).micsOff === true;
     const token = await this.livekit.createToken({
       roomName: meeting.roomName,
       identity: a.livekitIdentity,
       name: a.displayName,
       isHost,
       allowScreenShare: meeting.screenShareEnabled,
+      micBlocked,
       metadata: { attendeeId: a.id, role: a.role, type: a.type },
       attributes: { role: a.role, type: a.type, attendeeId: a.id, ...(a.avatarUrl ? { avatar: a.avatarUrl } : {}) },
     });
@@ -223,6 +245,8 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
         screenShareEnabled: meeting.screenShareEnabled,
         // Everyone who joins can be marked, listed or not.
         hasAttendance: true,
+        // Only for a one-time "time is up" notice; the meeting runs on until the host ends it.
+        scheduledEnd: meeting.scheduledEnd?.toISOString() ?? null,
       },
       role: a.role,
     };

@@ -24,7 +24,7 @@ export interface Evidence {
 
 export interface AttendanceRow {
   /** For a guest (not on the list) the id is their attendee id; marking uses it the same way. */
-  participant: { id: string; name: string; email: string };
+  participant: { id: string; name: string; email: string; mobile: string | null };
   /** Joined without being on the meeting's list. */
   guest: boolean;
   status: AttendanceStatus;
@@ -67,12 +67,12 @@ export class AttendanceService {
         seriesId: true,
         invitees: {
           select: {
-            participant: { select: { id: true, name: true, email: true } },
+            participant: { select: { id: true, name: true, email: true, mobile: true } },
           },
         },
         attendance: {
           include: {
-            participant: { select: { id: true, name: true, email: true } },
+            participant: { select: { id: true, name: true, email: true, mobile: true } },
           },
         },
         attendees: {
@@ -101,12 +101,12 @@ export class AttendanceService {
     if (!m) throw new NotFoundException('Meeting not found');
 
     // The register: everyone expected, plus anyone already marked (e.g. later removed from the list).
-    const people = new Map<string, { id: string; name: string; email: string }>();
+    const people = new Map<string, { id: string; name: string; email: string; mobile: string | null }>();
     for (const i of m.invitees) people.set(i.participant.id, i.participant);
     for (const a of m.attendance) if (a.participant) people.set(a.participant.id, a.participant);
     // Guests: keyed by their attendee id.
-    const guests = new Map<string, { id: string; name: string; email: string }>();
-    for (const a of m.attendees) if (a.type === AttendeeType.UNLISTED) guests.set(a.id, { id: a.id, name: a.displayName, email: a.email });
+    const guests = new Map<string, { id: string; name: string; email: string; mobile: string | null }>();
+    for (const a of m.attendees) if (a.type === AttendeeType.UNLISTED) guests.set(a.id, { id: a.id, name: a.displayName, email: a.email, mobile: null });
 
     const marks = new Map(m.attendance.map((a) => [(a.participantId ?? a.attendeeId)!, a]));
     const joins = new Map(m.attendees.map((a) => [a.type === AttendeeType.UNLISTED ? a.id : a.participantId!, a]));
@@ -487,10 +487,11 @@ export class AttendanceService {
   async meetingCsv(meetingId: string): Promise<{ filename: string; csv: string }> {
     const d = await this.forMeeting(meetingId, null);
     const lines = [
-      ['Name', 'Email', 'On the list', 'Status', 'Joined', 'First joined', 'Minutes online', 'Reconnects', 'Marked by', 'Marked at', 'Changed after meeting', 'Remarks'],
+      ['Name', 'Email', 'Mobile', 'On the list', 'Status', 'Joined', 'First joined', 'Minutes online', 'Reconnects', 'Marked by', 'Marked at', 'Changed after meeting', 'Remarks'],
       ...d.rows.map((r) => [
         r.participant.name,
         r.participant.email,
+        r.participant.mobile ?? '',
         r.guest ? 'No (guest)' : 'Yes',
         r.status === 'CUSTOM' ? (r.remarks ?? 'Custom') : label(r.status),
         r.evidence.joined ? 'Yes' : 'No',

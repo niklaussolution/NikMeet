@@ -79,6 +79,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         roomName: true,
         chatEnabled: true,
         locked: true,
+        screenShareEnabled: true,
       },
     });
     if (!m) throw new NotFoundException('Meeting not found');
@@ -160,20 +161,38 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     return { ok: true };
   }
 
-  /** Mutes every microphone except the host's and co-hosts'. */
+  /**
+   * Mutes every microphone except the host's and co-hosts', and keeps them off:
+   * participants cannot turn their microphone on (nor can people who join
+   * later) until the host or a co-host uses "Unmute all".
+   */
   async muteAll(member: Member) {
     const m = await this.liveMeeting(member.meetingId);
+    await this.livekit.setRoomState(m.roomName, { micsOff: true });
+    const count = await this.setParticipantMics(m, false);
+    await auditMeeting(this.prisma, member, 'meeting.mute_all', m.id, { count });
+    return { muted: count, micsOff: true };
+  }
+
+  /** Lets participants turn their microphone on again (they do it themselves). */
+  async unmuteAll(member: Member) {
+    const m = await this.liveMeeting(member.meetingId);
+    await this.livekit.setRoomState(m.roomName, { micsOff: false });
+    await this.setParticipantMics(m, true);
+    await auditMeeting(this.prisma, member, 'meeting.unmute_all', m.id);
+    return { micsOff: false };
+  }
+
+  /** Allows or blocks the microphone of everyone in the room who is not the host or a co-host. */
+  private async setParticipantMics(m: { roomName: string; screenShareEnabled: boolean }, allowed: boolean) {
     const people = await this.livekit.listParticipants(m.roomName);
     let count = 0;
     for (const p of people) {
       const role = p.attributes?.role;
       if (role === AttendeeRole.HOST || role === AttendeeRole.COHOST) continue;
-      if (await this.livekit.muteTrack(m.roomName, p.identity, 'microphone')) count++;
+      if (await this.livekit.setMicAllowed(m.roomName, p.identity, allowed, m.screenShareEnabled)) count++;
     }
-    await auditMeeting(this.prisma, member, 'meeting.mute_all', m.id, {
-      count,
-    });
-    return { muted: count };
+    return count;
   }
 
   /** Removes someone for the rest of this meeting; they cannot rejoin it. */
@@ -233,6 +252,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.livekit.setAttributes(m.roomName, a.livekitIdentity, { role });
+    // While "Mute all" is on, a new co-host gets their microphone back and a
+    // former co-host loses it.
+    if ((await this.livekit.getRoomState(m.roomName)).micsOff) {
+      await this.livekit.setMicAllowed(m.roomName, a.livekitIdentity, role === 'COHOST', m.screenShareEnabled);
+    }
     await auditMeeting(this.prisma, member, role === 'COHOST' ? 'attendee.cohost.add' : 'attendee.cohost.remove', m.id, { attendeeId });
     return { ok: true };
   }

@@ -301,7 +301,16 @@ export default function JoinPage() {
         )}
         {phase.kind === 'after' && (
           <Card>
-            <AfterMessage reason={phase.reason} title={m?.title} onRejoin={rejoin} />
+            <AfterMessage
+              reason={phase.reason}
+              title={m?.title}
+              onRejoin={rejoin}
+              // Back to the join form (name and email kept); sending it asks the host again.
+              onAskAgain={() => {
+                forget();
+                setPhase({ kind: 'form' });
+              }}
+            />
           </Card>
         )}
 
@@ -505,13 +514,19 @@ function WaitingNote({ status, notice, onCancel }: { status: AttendeeStatus; not
   );
 }
 
-function AfterMessage({ reason, title, onRejoin }: { reason: LeaveReason | 'denied'; title?: string; onRejoin: () => void }) {
+function AfterMessage({ reason, title, onRejoin, onAskAgain }: { reason: LeaveReason | 'denied'; title?: string; onRejoin: () => void; onAskAgain: () => void }) {
   const t = title ?? 'Meeting';
   switch (reason) {
     case 'ended':
       return <Message title={t} text="The meeting has ended. Thanks for joining." />;
     case 'denied':
-      return <Message title={t} text="The host declined your request to join." />;
+      return (
+        <Message title={t} text="The host declined your request to join. If that was a mistake, you can ask again.">
+          <Button className="mt-4" onClick={onAskAgain}>
+            Ask to join again
+          </Button>
+        </Message>
+      );
     case 'removed':
       return <Message title={t} text="You were removed from this meeting." />;
     case 'duplicate':

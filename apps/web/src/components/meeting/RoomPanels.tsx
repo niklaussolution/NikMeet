@@ -197,6 +197,7 @@ export function StaffPeoplePanel({
   const api = useRoomApi();
   const myRole = useMyRole();
   const isHost = myRole === 'HOST';
+  const { micsOff } = useRoomState();
   const hands = useAttributeMap('hand');
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const raised = useRaisedHands();
@@ -309,10 +310,18 @@ export function StaffPeoplePanel({
         <Section
           title={`In the meeting · ${inRoom.length}`}
           action={
-            isHost && inRoom.length > 1 ? (
+            // Host and co-hosts. Mute all keeps participants' microphones off until Unmute all.
+            micsOff ? (
               <button
                 className="text-xs font-medium text-brand-600 hover:underline"
-                onClick={() => run(['all'], '/live/mute-all', undefined, 'Muted everyone’s microphone.')}
+                onClick={() => run(['all'], '/live/unmute-all', undefined, 'Everyone can turn their microphone on again.')}
+              >
+                Unmute all
+              </button>
+            ) : inRoom.length > 1 ? (
+              <button
+                className="text-xs font-medium text-brand-600 hover:underline"
+                onClick={() => run(['all'], '/live/mute-all', undefined, 'Muted everyone. Their microphones stay off until you unmute all.')}
               >
                 Mute all
               </button>
