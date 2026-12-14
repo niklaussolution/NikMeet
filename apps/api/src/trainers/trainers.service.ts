@@ -164,6 +164,46 @@ export class TrainersService {
     return batches;
   }
 
+  /** What deleting one of the trainer's classes would remove. Nothing is changed. */
+  async classDeleteImpact(trainerId: string, seriesId: string) {
+    await this.asActor(trainerId);
+    const s = await this.prisma.meetingSeries.findFirst({
+      where: { id: seriesId, hostId: trainerId },
+      select: { title: true, _count: { select: { invitees: true } } },
+    });
+    if (!s) throw new NotFoundException('Class not found');
+    const [heldSessions, attendanceRecords, live] = await Promise.all([
+      this.prisma.meeting.count({ where: { seriesId, status: { in: [MeetingStatus.LIVE, MeetingStatus.ENDED] } } }),
+      this.prisma.attendance.count({ where: { meeting: { seriesId } } }),
+      this.prisma.meeting.count({ where: { seriesId, status: MeetingStatus.LIVE } }),
+    ]);
+    return { title: s.title, students: s._count.invitees, heldSessions, attendanceRecords, live };
+  }
+
+  /**
+   * Admin deletes one of a trainer's classes with all its sessions, attendance
+   * and chat. Its students stay on the trainer's list, in no class. Refused
+   * while a session is live.
+   */
+  async removeClass(trainerId: string, seriesId: string, actor: SessionUser) {
+    const impact = await this.classDeleteImpact(trainerId, seriesId);
+    if (impact.live) throw new BadRequestException('A session of this class is live. End it first, then delete the class.');
+    await this.prisma.$transaction([
+      this.prisma.meeting.deleteMany({ where: { seriesId } }),
+      this.prisma.meetingSeries.delete({ where: { id: seriesId } }),
+    ]);
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: 'series.delete',
+        targetType: 'series',
+        targetId: seriesId,
+        metadata: { ...impact, forTrainer: trainerId } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    return { deleted: true, ...impact };
+  }
+
   /** Adds class names for a trainer; they set each one's schedule. Names they already have are skipped. */
   async addClassNames(id: string, names: string[], actor: SessionUser) {
     await this.asActor(id);

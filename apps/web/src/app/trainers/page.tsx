@@ -8,7 +8,7 @@ import { describeSeries } from '@/lib/meetings';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import type { ClassOption } from '@/components/useClasses';
-import { FiArrowLeft, FiBookOpen, FiDownload, FiEdit2, FiFileText, FiPlus, FiSearch, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
+import { FiArrowLeft, FiBookOpen, FiDownload, FiEdit2, FiFileText, FiPlus, FiSearch, FiTrash2, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
 import { ParticipantForm } from '@/app/participants/ParticipantForm';
 import { downloadStudentsPdf } from '@/lib/studentsPdf';
 
@@ -487,6 +487,14 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
   );
 }
 
+interface ClassDeleteImpact {
+  title: string;
+  students: number;
+  heldSessions: number;
+  attendanceRecords: number;
+  live: number;
+}
+
 interface TrainerClass extends ClassOption {
   students: number;
 }
@@ -498,6 +506,21 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ cls: TrainerClass; impact: ClassDeleteImpact } | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
+
+  async function startDelete(c: TrainerClass) {
+    setChecking(c.id);
+    setError(null);
+    setNotice(null);
+    try {
+      setDeleting({ cls: c, impact: await api<ClassDeleteImpact>(`/trainers/${trainer.id}/classes/${c.id}/delete-preview`) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not check what would be deleted.');
+    } finally {
+      setChecking(null);
+    }
+  }
 
   const fetchList = useCallback(() => {
     api<TrainerClass[]>(`/trainers/${trainer.id}/classes`)
@@ -530,6 +553,8 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
 
   return (
     <div className="space-y-5">
+      {notice && <p className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">{notice}</p>}
+      {error && <p className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</p>}
       {!list ? (
         <p className="text-sm text-slate-500">Loading classes…</p>
       ) : list.length === 0 ? (
@@ -544,6 +569,9 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
                 <th className="px-4 py-2 font-medium">Class (batch)</th>
                 <th className="px-4 py-2 font-medium">Students</th>
                 <th className="px-4 py-2 font-medium">Status</th>
+                <th className="w-24 px-4 py-2">
+                  <span className="sr-only">Delete</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -560,12 +588,61 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">Schedule not set</span>
                     )}
                   </td>
+                  <td className="px-4 py-1.5 sm:text-right">
+                    <button
+                      type="button"
+                      onClick={() => startDelete(c)}
+                      disabled={checking !== null}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      aria-label={`Delete ${c.title}`}
+                    >
+                      <FiTrash2 aria-hidden /> {checking === c.id ? '…' : 'Delete'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <DeleteDialog
+        open={!!deleting}
+        title="Delete class?"
+        confirmLabel="Delete class"
+        typeToConfirm="DELETE"
+        message={
+          deleting && (
+            <>
+              <p>
+                <b>{deleting.cls.title}</b> ({trainer.name}) will be deleted with:
+              </p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                <li>
+                  All its sessions ({deleting.impact.heldSessions} held) and their chat
+                </li>
+                <li>{deleting.impact.attendanceRecords} attendance records</li>
+              </ul>
+              <p>
+                Its {deleting.impact.students} student{deleting.impact.students === 1 ? '' : 's'} stay on {trainer.name}&rsquo;s list, in no class. The class
+                link stops working. This cannot be undone.
+              </p>
+              {deleting.impact.live > 0 && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">A session of this class is live now. End it first, then delete.</p>
+              )}
+            </>
+          )
+        }
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting) return;
+          await api(`/trainers/${trainer.id}/classes/${deleting.cls.id}`, { method: 'DELETE' });
+          setNotice(`"${deleting.cls.title}" was deleted.`);
+          setDeleting(null);
+          fetchList();
+          onChanged();
+        }}
+      />
 
       <form onSubmit={add} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
         <span className="block text-sm font-medium">Add classes</span>
@@ -609,8 +686,6 @@ function TrainerClasses({ trainer, onChanged, onClose }: { trainer: Trainer; onC
             {busy ? 'Adding…' : 'Add classes'}
           </Button>
         </div>
-        {notice && <p className="text-sm text-emerald-700">{notice}</p>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
       </form>
 
       <div className="flex justify-end">

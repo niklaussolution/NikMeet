@@ -44,6 +44,17 @@ export class TrainersController {
     return this.participants.update(studentId, dto, await this.trainers.asActor(id), user);
   }
 
+  @Get(':id/classes/:seriesId/delete-preview')
+  classDeletePreview(@Param('id', ParseUUIDPipe) id: string, @Param('seriesId', ParseUUIDPipe) seriesId: string) {
+    return this.trainers.classDeleteImpact(id, seriesId);
+  }
+
+  /** Deletes one of the trainer's classes with its sessions and attendance; its students stay on the trainer's list. */
+  @Delete(':id/classes/:seriesId')
+  removeClass(@Param('id', ParseUUIDPipe) id: string, @Param('seriesId', ParseUUIDPipe) seriesId: string, @CurrentUser() user: SessionUser) {
+    return this.trainers.removeClass(id, seriesId, user);
+  }
+
   /** Adds more classes (batches) for the trainer by name. */
   @Post(':id/classes')
   @HttpCode(200)
