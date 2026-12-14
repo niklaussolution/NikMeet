@@ -8,7 +8,7 @@ import { describeSeries } from '@/lib/meetings';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import type { ClassOption } from '@/components/useClasses';
-import { FiBookOpen, FiPlus, FiUserPlus, FiX } from 'react-icons/fi';
+import { FiBookOpen, FiDownload, FiPlus, FiSearch, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
 
 interface TrainerDeleteImpact {
   name: string;
@@ -59,6 +59,7 @@ function Trainers() {
   const [deleting, setDeleting] = useState<{ trainer: Trainer; impact: TrainerDeleteImpact } | null>(null);
   const [assigning, setAssigning] = useState<Trainer | null>(null);
   const [managing, setManaging] = useState<Trainer | null>(null);
+  const [viewing, setViewing] = useState<Trainer | null>(null);
 
   async function startDelete(t: Trainer) {
     try {
@@ -137,6 +138,9 @@ function Trainers() {
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={() => setAssigning(t)} disabled={!t.isActive} title={t.isActive ? undefined : 'Turn the account on first'}>
                     <FiUserPlus aria-hidden /> Assign students
+                  </Button>
+                  <Button variant="secondary" onClick={() => setViewing(t)}>
+                    <FiUsers aria-hidden /> Students
                   </Button>
                   <Button variant="secondary" onClick={() => setManaging(t)}>
                     <FiBookOpen aria-hidden /> Classes
@@ -233,6 +237,10 @@ function Trainers() {
         )}
       </Modal>
 
+      <Modal open={!!viewing} title={viewing ? `${viewing.name}’s students` : ''} onClose={() => setViewing(null)} wide>
+        {viewing && <TrainerStudents trainer={viewing} onClose={() => setViewing(null)} />}
+      </Modal>
+
       <Modal open={!!managing} title={managing ? `${managing.name}’s classes` : ''} onClose={() => setManaging(null)} wide>
         {managing && <TrainerClasses trainer={managing} onChanged={load} onClose={() => setManaging(null)} />}
       </Modal>
@@ -247,6 +255,158 @@ function Trainers() {
         }}
       />
     </>
+  );
+}
+
+interface Student {
+  id: string;
+  name: string;
+  email: string;
+  mobile: string | null;
+  isActive: boolean;
+}
+
+interface StudentBatch {
+  id: string | null;
+  title: string;
+  isActive: boolean;
+  students: Student[];
+}
+
+function csvCell(v: string) {
+  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+/** Read-only: a trainer's students batch by batch, with email and mobile, a search and a CSV download. */
+function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () => void }) {
+  const [batches, setBatches] = useState<StudentBatch[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [batch, setBatch] = useState('all');
+
+  useEffect(() => {
+    api<StudentBatch[]>(`/trainers/${trainer.id}/students`)
+      .then(setBatches)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the students.'));
+  }, [trainer.id]);
+
+  const term = q.trim().toLowerCase();
+  const shown = (batches ?? [])
+    .filter((b) => batch === 'all' || (b.id ?? 'none') === batch)
+    .map((b) => ({
+      ...b,
+      students: term
+        ? b.students.filter((s) => s.name.toLowerCase().includes(term) || s.email.includes(term) || (s.mobile ?? '').includes(term))
+        : b.students,
+    }))
+    .filter((b) => !term || b.students.length > 0);
+  const total = shown.reduce((n, b) => n + b.students.length, 0);
+
+  function download() {
+    const lines = [['Batch', 'Name', 'Email', 'Mobile'].join(',')];
+    for (const b of shown) for (const s of b.students) lines.push([b.title, s.name, s.email, s.mobile ?? ''].map(csvCell).join(','));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${trainer.name.replace(/[^\w-]+/g, '_')}_students.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!batches) return <p className="text-sm text-slate-500">Loading students…</p>;
+  if (batches.every((b) => b.students.length === 0))
+    return (
+      <div className="space-y-4">
+        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
+          {trainer.name} has no students yet. Add them with <b>Assign students</b>.
+        </p>
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
+          <FiSearch aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input className={`${inputClass} pl-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or mobile" aria-label="Search students" />
+        </div>
+        <select className={`${inputClass} w-auto! min-w-40`} value={batch} onChange={(e) => setBatch(e.target.value)} aria-label="Class (batch)">
+          <option value="all">All batches</option>
+          {batches.map((b) => (
+            <option key={b.id ?? 'none'} value={b.id ?? 'none'}>
+              {b.title} ({b.students.length})
+            </option>
+          ))}
+        </select>
+        <Button variant="secondary" onClick={download} disabled={total === 0}>
+          <FiDownload aria-hidden /> CSV
+        </Button>
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="text-sm text-slate-500">No student matches.</p>
+      ) : (
+        shown.map((b) => (
+          <section key={b.id ?? 'none'}>
+            <div className="mb-1.5 flex items-center gap-2">
+              <h3 className="font-semibold">{b.title}</h3>
+              <span className="text-sm text-slate-500">
+                {b.students.length} student{b.students.length === 1 ? '' : 's'}
+              </span>
+              {!b.isActive && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Stopped</span>}
+            </div>
+            {b.students.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-3 text-sm text-slate-500">No students in this batch yet.</p>
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                <table className="nm-stack w-full text-left text-sm sm:table-fixed">
+                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="w-12 px-4 py-2 font-medium">#</th>
+                      <th className="w-[32%] px-4 py-2 font-medium">Name</th>
+                      <th className="px-4 py-2 font-medium">Email</th>
+                      <th className="w-36 px-4 py-2 font-medium">Mobile</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.students.map((s, i) => (
+                      <tr key={s.id} className="border-t border-slate-100">
+                        <td className="px-4 py-2 text-slate-400">{i + 1}</td>
+                        <td className="px-4 py-2 font-medium">
+                          {s.name}
+                          {!s.isActive && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-500">Inactive</span>}
+                        </td>
+                        <td className="break-all px-4 py-2 text-slate-600" data-label="Email">
+                          {s.email}
+                        </td>
+                        <td className="px-4 py-2 text-slate-600" data-label="Mobile">
+                          {s.mobile ? <a href={`tel:${s.mobile}`} className="hover:text-brand-600 hover:underline">{s.mobile}</a> : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ))
+      )}
+
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm text-slate-500">
+          {total} student{total === 1 ? '' : 's'} shown
+        </span>
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </div>
   );
 }
 

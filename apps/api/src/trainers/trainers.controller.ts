@@ -21,6 +21,12 @@ export class TrainersController {
     return this.trainers.classesOf(id);
   }
 
+  /** The trainer's students grouped by class (batch), with email and mobile. */
+  @Get(':id/students')
+  students(@Param('id', ParseUUIDPipe) id: string) {
+    return this.trainers.studentsOf(id);
+  }
+
   /** Adds more classes (batches) for the trainer by name. */
   @Post(':id/classes')
   @HttpCode(200)

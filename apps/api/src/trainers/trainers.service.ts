@@ -135,6 +135,35 @@ export class TrainersService {
     }));
   }
 
+  /**
+   * The trainer's students, batch by batch (name, email, mobile). Students on
+   * the trainer's list who are in no class come last, under a null batch.
+   */
+  async studentsOf(id: string) {
+    await this.asActor(id);
+    const person = { id: true, name: true, email: true, mobile: true, isActive: true } satisfies Prisma.ParticipantSelect;
+    const series = await this.prisma.meetingSeries.findMany({
+      where: { hostId: id },
+      select: { id: true, title: true, isActive: true, invitees: { select: { participant: { select: person } } } },
+      orderBy: [{ isActive: 'desc' }, { title: 'asc' }],
+    });
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    const placed = new Set(series.flatMap((s) => s.invitees.map((i) => i.participant.id)));
+    const rest = await this.prisma.participant.findMany({
+      where: { trainerId: id, id: { notIn: [...placed] } },
+      select: person,
+      orderBy: { name: 'asc' },
+    });
+    const batches = series.map((s) => ({
+      id: s.id as string | null,
+      title: s.title,
+      isActive: s.isActive,
+      students: s.invitees.map((i) => i.participant).sort(byName),
+    }));
+    if (rest.length) batches.push({ id: null, title: 'Not in any class', isActive: true, students: rest });
+    return batches;
+  }
+
   /** Adds class names for a trainer; they set each one's schedule. Names they already have are skipped. */
   async addClassNames(id: string, names: string[], actor: SessionUser) {
     await this.asActor(id);
