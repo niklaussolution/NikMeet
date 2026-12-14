@@ -11,10 +11,12 @@ interface Props {
   classes?: ClassOption[] | null;
   onSaved: (p: Participant) => void;
   onCancel: () => void;
+  /** Where an edit is saved (PATCH <endpoint>/<id>); defaults to the trainer's own list. */
+  endpoint?: string;
 }
 
 /** Add or edit one participant. */
-export function ParticipantForm({ participant, classes, onSaved, onCancel }: Props) {
+export function ParticipantForm({ participant, classes, onSaved, onCancel, endpoint = '/participants' }: Props) {
   const editing = !!participant;
   const [name, setName] = useState(participant?.name ?? '');
   const [email, setEmail] = useState(participant?.email ?? '');
@@ -36,7 +38,7 @@ export function ParticipantForm({ participant, classes, onSaved, onCancel }: Pro
       const seriesId = !classes ? undefined : editing ? (classId !== initialClass ? classId || null : undefined) : classId || undefined;
       const body = JSON.stringify({ name, email, mobile, notes, seriesId });
       const saved = editing
-        ? await api<Participant>(`/participants/${participant!.id}`, { method: 'PATCH', body })
+        ? await api<Participant>(`${endpoint}/${participant!.id}`, { method: 'PATCH', body })
         : await api<Participant>('/participants', { method: 'POST', body });
       onSaved(saved);
     } catch (err) {

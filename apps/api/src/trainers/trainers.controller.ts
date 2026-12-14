@@ -4,7 +4,7 @@ import type { SessionUser } from '../auth/auth.service';
 import { AddClassesDto, AssignClassDto, CreateTrainerDto, UpdateTrainerDto } from './trainers.dto';
 import { TrainersService } from './trainers.service';
 import { ParticipantsService } from '../participants/participants.service';
-import { AddManyDto } from '../participants/participants.dto';
+import { AddManyDto, UpdateParticipantDto } from '../participants/participants.dto';
 
 /** Admin only (AuthGuard's default). */
 @Controller('trainers')
@@ -25,6 +25,23 @@ export class TrainersController {
   @Get(':id/students')
   students(@Param('id', ParseUUIDPipe) id: string) {
     return this.trainers.studentsOf(id);
+  }
+
+  /** One of the trainer's students, with the class they are in. */
+  @Get(':id/students/:studentId')
+  student(@Param('id', ParseUUIDPipe) id: string, @Param('studentId', ParseUUIDPipe) studentId: string) {
+    return this.participants.get(studentId, id);
+  }
+
+  /** Admin edits a trainer's student: name, email, mobile, notes, class (batch). */
+  @Patch(':id/students/:studentId')
+  async updateStudent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto: UpdateParticipantDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    return this.participants.update(studentId, dto, await this.trainers.asActor(id), user);
   }
 
   /** Adds more classes (batches) for the trainer by name. */

@@ -271,7 +271,8 @@ export class ParticipantsService {
     }
   }
 
-  async update(id: string, dto: UpdateParticipantDto, actor: SessionUser) {
+  /** `by`: the admin editing a trainer's student (`actor` is then that trainer). */
+  async update(id: string, dto: UpdateParticipantDto, actor: SessionUser, by?: SessionUser) {
     const current = await this.get(id, scopeOf(actor));
     const data = this.clean({
       name: dto.name ?? current.name,
@@ -291,7 +292,7 @@ export class ParticipantsService {
         });
         if (dto.seriesId !== undefined) await this.inClass(tx, [id], dto.seriesId, actor);
       });
-      await this.audit(actor, 'participant.update', id, { changes: dto });
+      await this.audit(by ?? actor, 'participant.update', id, { changes: dto, ...(by ? { forTrainer: actor.id } : {}) });
       return this.get(id, scopeOf(actor));
     } catch (e) {
       throw this.mapUniqueError(e);

@@ -25,15 +25,15 @@ interface RosterData {
   }[];
 }
 
-const BRAND: [number, number, number] = [234, 95, 12];
-const INK: [number, number, number] = [20, 17, 15];
-const MUTED: [number, number, number] = [100, 116, 139];
+export const BRAND: [number, number, number] = [234, 95, 12];
+export const INK: [number, number, number] = [20, 17, 15];
+export const MUTED: [number, number, number] = [100, 116, 139];
 
 const statusText = (s: Status, remarks: string | null) =>
   s === 'PRESENT' ? 'Present' : s === 'ABSENT' ? 'Absent' : s === 'CUSTOM' ? remarks || 'Custom' : 'Not marked';
 
 /** PDFs use the built-in font, which has no emoji or some symbols: keep text plain. */
-const plain = (s: string) => s.replace(/[^\x20-\x7E -ÿ–—’]/g, '').trim();
+export const plain = (s: string) => s.replace(/[^\x20-\x7E -ÿ–—’]/g, '').trim();
 
 /**
  * A meeting report as a PDF: what the meeting was, when it ran, and one

@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button, Field, Modal, inputClass } from '@/components/ui';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, type Participant } from '@/lib/api';
 import { describeSeries } from '@/lib/meetings';
 import { DeleteDialog } from '@/components/DeleteDialog';
 import { AddParticipantsForm } from '@/components/AddParticipantsForm';
 import type { ClassOption } from '@/components/useClasses';
-import { FiBookOpen, FiDownload, FiPlus, FiSearch, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
+import { FiArrowLeft, FiBookOpen, FiDownload, FiEdit2, FiFileText, FiPlus, FiSearch, FiUserPlus, FiUsers, FiX } from 'react-icons/fi';
+import { ParticipantForm } from '@/app/participants/ParticipantForm';
+import { downloadStudentsPdf } from '@/lib/studentsPdf';
 
 interface TrainerDeleteImpact {
   name: string;
@@ -283,12 +285,44 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [batch, setBatch] = useState('all');
+  const [editing, setEditing] = useState<{ student: Participant; classes: ClassOption[] } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api<StudentBatch[]>(`/trainers/${trainer.id}/students`)
       .then(setBatches)
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the students.'));
   }, [trainer.id]);
+  useEffect(load, [load]);
+
+  async function startEdit(id: string) {
+    setOpening(id);
+    setNotice(null);
+    try {
+      const [student, classes] = await Promise.all([
+        api<Participant>(`/trainers/${trainer.id}/students/${id}`),
+        api<ClassOption[]>(`/trainers/${trainer.id}/classes`),
+      ]);
+      setEditing({ student, classes: classes.filter((c) => c.isActive) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the student.');
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function pdf() {
+    setPdfBusy(true);
+    try {
+      await downloadStudentsPdf(trainer, shown);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not make the PDF.');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
 
   const term = q.trim().toLowerCase();
   const shown = (batches ?? [])
@@ -313,8 +347,32 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
     URL.revokeObjectURL(url);
   }
 
-  if (error) return <p className="text-sm text-red-600">{error}</p>;
-  if (!batches) return <p className="text-sm text-slate-500">Loading students…</p>;
+  if (editing)
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setEditing(null)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-brand-600"
+        >
+          <FiArrowLeft aria-hidden /> Back to the list
+        </button>
+        <h3 className="font-semibold">Edit {editing.student.name}</h3>
+        <ParticipantForm
+          key={editing.student.id}
+          participant={editing.student}
+          classes={editing.classes}
+          endpoint={`/trainers/${trainer.id}/students`}
+          onCancel={() => setEditing(null)}
+          onSaved={(p) => {
+            setEditing(null);
+            setNotice(`Saved ${p.name}.`);
+            load();
+          }}
+        />
+      </div>
+    );
+  if (!batches) return error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-slate-500">Loading students…</p>;
   if (batches.every((b) => b.students.length === 0))
     return (
       <div className="space-y-4">
@@ -347,7 +405,12 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
         <Button variant="secondary" onClick={download} disabled={total === 0}>
           <FiDownload aria-hidden /> CSV
         </Button>
+        <Button variant="secondary" onClick={pdf} disabled={total === 0 || pdfBusy}>
+          <FiFileText aria-hidden /> {pdfBusy ? 'Making…' : 'PDF'}
+        </Button>
       </div>
+      {notice && <p className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">{notice}</p>}
+      {error && <p className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</p>}
 
       {shown.length === 0 ? (
         <p className="text-sm text-slate-500">No student matches.</p>
@@ -372,6 +435,9 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
                       <th className="w-[32%] px-4 py-2 font-medium">Name</th>
                       <th className="px-4 py-2 font-medium">Email</th>
                       <th className="w-36 px-4 py-2 font-medium">Mobile</th>
+                      <th className="w-20 px-4 py-2">
+                        <span className="sr-only">Edit</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -387,6 +453,17 @@ function TrainerStudents({ trainer, onClose }: { trainer: Trainer; onClose: () =
                         </td>
                         <td className="px-4 py-2 text-slate-600" data-label="Mobile">
                           {s.mobile ? <a href={`tel:${s.mobile}`} className="hover:text-brand-600 hover:underline">{s.mobile}</a> : '-'}
+                        </td>
+                        <td className="px-4 py-1.5 sm:text-right">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(s.id)}
+                            disabled={opening !== null}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-50"
+                            aria-label={`Edit ${s.name}`}
+                          >
+                            <FiEdit2 aria-hidden /> {opening === s.id ? '…' : 'Edit'}
+                          </button>
                         </td>
                       </tr>
                     ))}
