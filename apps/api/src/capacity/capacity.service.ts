@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 
 /**
- * Enforces the participant limits (25 per room, 50 platform-wide) with an
+ * Enforces the participant limits (platform-wide, and per room when one is
+ * set: MAX_PARTICIPANTS_PER_ROOM=0 means no room limit) with an
  * atomic Redis script so that concurrent joins can never race past a limit.
  *
  * Each seat is a member of two sorted sets: one per room and one for the
@@ -30,7 +31,7 @@ if redis.call('ZSCORE', roomKey, member) then
   end
   return 1
 end
-if redis.call('ZCARD', roomKey) >= roomLimit then return -1 end
+if roomLimit > 0 and redis.call('ZCARD', roomKey) >= roomLimit then return -1 end
 if redis.call('ZCARD', platformKey) >= platformLimit then return -2 end
 redis.call('ZADD', roomKey, expiry, member)
 redis.call('ZADD', platformKey, expiry, platformMember)
@@ -43,8 +44,9 @@ export type ReserveResult = 'ok' | 'room_full' | 'platform_full';
 export class CapacityService implements OnModuleDestroy {
   private readonly log = new Logger(CapacityService.name);
   readonly redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379', { maxRetriesPerRequest: 3 });
-  readonly roomLimit = Number(process.env.MAX_PARTICIPANTS_PER_ROOM ?? 25);
-  readonly platformLimit = Number(process.env.MAX_PARTICIPANTS_PLATFORM ?? 50);
+  /** 0 = no limit per room; the platform limit still applies. */
+  readonly roomLimit = Number(process.env.MAX_PARTICIPANTS_PER_ROOM ?? 0);
+  readonly platformLimit = Number(process.env.MAX_PARTICIPANTS_PLATFORM ?? 80);
   private static readonly PLATFORM_KEY = 'nm:seats:platform';
 
   private roomKey(meetingId: string) {

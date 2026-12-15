@@ -15,5 +15,5 @@ webhook:
   urls:
     - http://host.docker.internal:4100/api/webhooks/livekit
 room:
-  max_participants: 25
+  max_participants: 0 # no per-room cap; the API limits seats
   empty_timeout: 300

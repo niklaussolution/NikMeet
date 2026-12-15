@@ -26,10 +26,10 @@ import type { Member } from './meeting-access.guard';
 const EARLY_JOIN_MS = 30 * 60 * 1000;
 const RECONCILE_EVERY_MS = 30_000;
 
-const CAPACITY_MESSAGES = {
-  room_full: 'This meeting is full (25 people). Please try again when someone leaves.',
-  platform_full: 'Niklaus Meet is at its limit of 50 people across all meetings right now. Please try again in a few minutes.',
-};
+const capacityMessage = (seat: 'room_full' | 'platform_full', roomLimit: number, platformLimit: number) =>
+  seat === 'room_full'
+    ? `This meeting is full (${roomLimit} people). Please try again when someone leaves.`
+    : `Niklaus Meet is at its limit of ${platformLimit} people across all meetings right now. Please try again in a few minutes.`;
 
 const OPEN_CONNECTION: ConnectionState[] = [ConnectionState.CONNECTED, ConnectionState.RECONNECTING];
 
@@ -220,7 +220,7 @@ export class JoinService implements OnModuleInit, OnModuleDestroy {
     meeting: { id: string; title: string; roomName: string; screenShareEnabled: boolean; chatEnabled: boolean; scheduledEnd: Date | null },
   ) {
     const seat = await this.capacity.reserve(meeting.id, a.livekitIdentity);
-    if (seat !== 'ok') throw new ConflictException(CAPACITY_MESSAGES[seat]);
+    if (seat !== 'ok') throw new ConflictException(capacityMessage(seat, this.capacity.roomLimit, this.capacity.platformLimit));
     const isHost = a.role === AttendeeRole.HOST;
     // "Mute all" is on: a participant joining (or rejoining) comes in without a microphone.
     const micBlocked = a.role === AttendeeRole.PARTICIPANT && (await this.livekit.getRoomState(meeting.roomName)).micsOff === true;

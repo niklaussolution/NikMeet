@@ -86,8 +86,8 @@ services:
           api_key: ${LIVEKIT_API_KEY}
           urls:
             - http://127.0.0.1:4100/api/webhooks/livekit
+        # No per-room cap here: the API limits seats (MAX_PARTICIPANTS_*).
         room:
-          max_participants: 25
           empty_timeout: 300
         logging:
           level: info
@@ -118,8 +118,9 @@ services:
       LIVEKIT_PUBLIC_URL: wss://${MEDIA_HOST:?set MEDIA_HOST}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
-      MAX_PARTICIPANTS_PER_ROOM: "25"
-      MAX_PARTICIPANTS_PLATFORM: "50"
+      # 0 = no limit per room; the platform limit covers all meetings together.
+      MAX_PARTICIPANTS_PER_ROOM: "0"
+      MAX_PARTICIPANTS_PLATFORM: "80"
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     healthcheck:

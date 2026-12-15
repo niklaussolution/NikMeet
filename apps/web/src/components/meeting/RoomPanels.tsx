@@ -233,7 +233,7 @@ export function StaffPeoplePanel({
       extra={
         roster && (
           <span className="text-xs text-slate-500" title="Seats in use in this room">
-            {roster.seats.inRoom}/{roster.seats.roomLimit ?? 25} seats
+            {roster.seats.roomLimit ? `${roster.seats.inRoom}/${roster.seats.roomLimit} seats` : `${roster.seats.inRoom} in the room`}
           </span>
         )
       }
