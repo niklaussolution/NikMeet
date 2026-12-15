@@ -10,11 +10,12 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { JOIN_CODE_RE } from '../meetings/join-code';
 import { LivekitService } from '../livekit/livekit.service';
 import { AttendeeClaims, AttendeeGuard, CurrentAttendee } from './attendee.guard';
@@ -35,6 +36,28 @@ export class PublicJoinFlowController {
     const c = String(code).trim().toLowerCase();
     if (!JOIN_CODE_RE.test(c)) throw new BadRequestException('This meeting link is not valid.');
     return this.join.requestJoin(c, dto);
+  }
+
+  /**
+   * Google's "redirect" sign-in (used on iPhone/iPad, where its popup often
+   * fails). Google POSTs the signed ID token here as a form; we send it back to
+   * the join page in the URL fragment (never sent to a server or logged). The
+   * token is only checked when the join request is made, like the popup flow.
+   * Which meeting to return to comes from a short-lived cookie the page sets.
+   */
+  @Post('google/return')
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
+  googleReturn(@Req() req: Request, @Res() res: Response) {
+    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const code = String(cookies.nm_gjoin ?? '').trim().toLowerCase();
+    res.clearCookie('nm_gjoin', { path: '/api/public/google' });
+    if (!JOIN_CODE_RE.test(code)) return res.redirect(303, '/');
+    const credential = typeof body.credential === 'string' ? body.credential : '';
+    const csrfBody = typeof body.g_csrf_token === 'string' ? body.g_csrf_token : '';
+    const csrfCookie = cookies.g_csrf_token ?? '';
+    const ok = /^[\w-]+\.[\w-]+\.[\w-]+$/.test(credential) && credential.length < 8000 && (!csrfCookie || csrfCookie === csrfBody);
+    return res.redirect(303, ok ? `/m/${code}#g=${credential}` : `/m/${code}#gerr=1`);
   }
 
   @Get('attendee/status')

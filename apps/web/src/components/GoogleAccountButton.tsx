@@ -18,6 +18,8 @@ interface GsiId {
     cancel_on_tap_outside?: boolean;
     use_fedcm_for_prompt?: boolean;
     context?: 'signin' | 'signup' | 'use';
+    ux_mode?: 'popup' | 'redirect';
+    login_uri?: string;
   }): void;
   renderButton(el: HTMLElement, o: Record<string, unknown>): void;
   prompt(): void;
@@ -48,7 +50,7 @@ function loadGsi() {
 }
 
 /** Reads the (already signed) ID token's payload for display only. */
-function readToken(credential: string): Omit<GoogleAccount, 'credential'> | null {
+export function readToken(credential: string): Omit<GoogleAccount, 'credential'> | null {
   try {
     const part = credential.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
     const json = decodeURIComponent(
@@ -64,19 +66,34 @@ function readToken(credential: string): Omit<GoogleAccount, 'credential'> | null
   }
 }
 
+/** iPhone/iPad (iPadOS reports itself as a Mac with touch). */
+export function isIOS() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+/** Server path Google posts to in redirect mode (must be an authorised redirect URI in Google Cloud). */
+export const GOOGLE_RETURN_PATH = '/api/public/google/return';
+
 /**
  * Google's own "Continue with Google" button and account chooser (the accounts
  * already signed in on the phone or browser). Also opens the chooser by itself
  * once when `autoPrompt` is set.
+ *
+ * On iPhone/iPad Google's popup is often blocked, so with `returnCode` the
+ * button goes to Google's page and back instead (redirect mode): the server
+ * sends the account back to /m/<returnCode> in the URL fragment.
  */
 export function GoogleAccountButton({
   clientId,
   onPicked,
   autoPrompt = true,
+  returnCode,
 }: {
   clientId: string;
   onPicked: (a: GoogleAccount) => void;
   autoPrompt?: boolean;
+  returnCode?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const picked = useRef(onPicked);
@@ -89,6 +106,11 @@ export function GoogleAccountButton({
       .then(() => {
         const id = window.google?.accounts.id;
         if (gone || !id || !box.current) return;
+        const redirect = !!returnCode && isIOS();
+        if (redirect) {
+          // Tells the server which meeting to send the account back to.
+          document.cookie = `nm_gjoin=${encodeURIComponent(returnCode)}; Path=/api/public/google; Max-Age=900; SameSite=None; Secure`;
+        }
         id.initialize({
           client_id: clientId,
           callback: ({ credential }) => {
@@ -100,6 +122,7 @@ export function GoogleAccountButton({
           cancel_on_tap_outside: true,
           use_fedcm_for_prompt: true,
           context: 'use',
+          ...(redirect ? { ux_mode: 'redirect' as const, login_uri: window.location.origin + GOOGLE_RETURN_PATH } : {}),
         });
         const width = Math.min(400, Math.max(220, Math.floor(box.current.getBoundingClientRect().width)));
         id.renderButton(box.current, {
@@ -111,14 +134,14 @@ export function GoogleAccountButton({
           logo_alignment: 'left',
           width,
         });
-        if (autoPrompt) id.prompt();
+        if (autoPrompt && !redirect) id.prompt();
       })
       .catch(() => !gone && setError('Could not reach Google. Check your internet connection and reload the page.'));
     return () => {
       gone = true;
       window.google?.accounts.id.cancel();
     };
-  }, [clientId, autoPrompt]);
+  }, [clientId, autoPrompt, returnCode]);
 
   return (
     <div>

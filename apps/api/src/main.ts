@@ -14,6 +14,8 @@ async function bootstrap() {
   app.set('trust proxy', 1);
   app.use('/api/webhooks/livekit', express.raw({ type: '*/*', limit: '1mb' }));
   app.use(express.json({ limit: '2mb' }));
+  // Google's redirect sign-in posts a plain form.
+  app.use('/api/public/google/return', express.urlencoded({ extended: false, limit: '64kb' }));
   app.setGlobalPrefix('api');
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

@@ -9,7 +9,7 @@ import { Button, Field, inputClass } from '@/components/ui';
 import { DevicePreview } from '@/components/meeting/DevicePreview';
 import { MeetingRoom, type LeaveReason } from '@/components/meeting/MeetingRoom';
 import { useLocalMedia } from '@/components/meeting/useLocalMedia';
-import { GoogleAccountButton, type GoogleAccount } from '@/components/GoogleAccountButton';
+import { GoogleAccountButton, readToken, type GoogleAccount } from '@/components/GoogleAccountButton';
 
 interface PublicMeeting {
   id: string;
@@ -112,6 +112,24 @@ export default function JoinPage() {
       // Pre-select the last one used on this device.
       setName((n) => n || r[0]!.name);
       setEmail((e) => e || r[0]!.email);
+    }
+  }, []);
+
+  // Back from Google's redirect sign-in (iPhone/iPad): the account is in the URL fragment.
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const credential = hash.get('g');
+    const failed = hash.has('gerr');
+    if (!credential && !failed) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const p = credential ? readToken(credential) : null;
+    if (credential && p) {
+      setGoogleAcc({ credential, ...p });
+      setName(p.name);
+      setEmail(p.email);
+      setTyping(false);
+    } else {
+      setFormError('Google sign-in did not work. Please try again.');
     }
   }, []);
 
@@ -333,6 +351,7 @@ export default function JoinPage() {
                         <p className="text-sm font-medium">Choose your Google account to join</p>
                         <GoogleAccountButton
                           clientId={googleId}
+                          returnCode={code}
                           onPicked={(a) => {
                             setGoogleAcc(a);
                             setName(a.name);
